@@ -4,12 +4,13 @@ import 'package:provider/provider.dart';
 import '../models/bus_route.dart';
 import '../providers/auth_provider.dart';
 import '../providers/transit_provider.dart';
-import '../widgets/occupancy_badge.dart';
+import '../theme/app_theme.dart';
+import '../widgets/activity_card.dart';
 import '../widgets/route_badge.dart';
 import 'live_tracker_screen.dart';
 
-/// Screen 9: Bookmarked favorite routes in a borderless hairline-divided sheet
-/// with live ETA, CrowdSync occupancy status, one-tap tracking, and unbookmarking.
+/// Screen 9: Bookmarked favorite routes styled with Dark Editorial ActivityCards
+/// matching RouteListScreen, scrolling smoothly behind the floating GlassNavBar.
 class FavoritesScreen extends StatelessWidget {
   final VoidCallback onBrowseRoutes;
 
@@ -30,7 +31,7 @@ class FavoritesScreen extends StatelessWidget {
     if (favoriteRoutes.isEmpty) {
       return Center(
         child: Padding(
-          padding: const EdgeInsets.all(28),
+          padding: const EdgeInsets.fromLTRB(28, 28, 28, 100),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -76,128 +77,70 @@ class FavoritesScreen extends StatelessWidget {
       );
     }
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 112),
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
-          child: Text(
-            'PINNED LINES (${favoriteRoutes.length})',
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 1.0,
-                ),
-          ),
-        ),
-        Material(
-          color: colorScheme.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(20),
-          clipBehavior: Clip.antiAlias,
-          child: ListView.separated(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: favoriteRoutes.length,
-            separatorBuilder: (_, _) => Divider(
-              height: 1,
-              indent: 72,
-              color: colorScheme.outlineVariant,
-            ),
-            itemBuilder: (context, index) {
-              final route = favoriteRoutes[index];
-              final eta = transit.getEstimatedEtaMinutes(route: route);
-              final summary = transit.getCrowdSyncForRoute(route.routeId);
-
-              return InkWell(
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => LiveTrackerScreen(routeId: route.routeId),
-                    ),
-                  );
-                },
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 14,
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 112),
+      itemCount: favoriteRoutes.length + 1,
+      itemBuilder: (context, index) {
+        if (index == 0) {
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
+            child: Text(
+              'PINNED LINES (${favoriteRoutes.length})',
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.0,
                   ),
-                  child: Row(
-                    children: [
-                      RouteBadge(routeNumber: route.routeNumber),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '${route.originName} → ${route.destinationName}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 15,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 4,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Text(
-                                  '~$eta min',
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .labelMedium
-                                      ?.copyWith(
-                                        color: colorScheme.primary,
-                                        fontWeight: FontWeight.w800,
-                                        fontFeatures: const [
-                                          FontFeature.tabularFigures(),
-                                        ],
-                                      ),
-                                ),
-                                OccupancyBadge(
-                                  status: summary.occupancyStatus,
-                                  customLabel: summary.voteBadgeText,
-                                  compact: true,
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'Remove from favorites',
-                        icon: Icon(
-                          Icons.star_rounded,
-                          color: colorScheme.secondary,
-                        ),
-                        onPressed: () async {
-                          final ok =
-                              await auth.toggleFavoriteRoute(route.routeId);
-                          if (!context.mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              backgroundColor: ok ? null : colorScheme.error,
-                              content: Text(
-                                ok
-                                    ? 'Removed ${route.routeNumber} from Favorites.'
-                                    : (auth.errorMessage ??
-                                        'Could not remove route from Favorites.'),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ],
+            ),
+          );
+        }
+
+        final route = favoriteRoutes[index - 1];
+        final eta = transit.getEstimatedEtaMinutes(route: route);
+        final summary = transit.getCrowdSyncForRoute(route.routeId);
+        final stopNames = route.stopsList.map((s) => s.name).join(' • ');
+
+        return ActivityCard(
+          timestamp: '~$eta min • ${route.stopsList.length} stops',
+          idTag: '#${route.routeNumber}',
+          authorName: '${route.originName} → ${route.destinationName}',
+          description: 'Capacity: ${summary.voteBadgeText} — $stopNames',
+          leading: RouteBadge(
+            routeNumber: route.routeNumber,
+            large: true,
+          ),
+          trailing: IconButton(
+            tooltip: 'Remove from favorites',
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(
+              Icons.star_rounded,
+              color: AppTheme.warnAmber,
+            ),
+            onPressed: () async {
+              final ok = await auth.toggleFavoriteRoute(route.routeId);
+              if (!context.mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  backgroundColor: ok ? null : colorScheme.error,
+                  content: Text(
+                    ok
+                        ? 'Removed ${route.routeNumber} from Favorites.'
+                        : (auth.errorMessage ??
+                            'Could not remove route from Favorites.'),
                   ),
                 ),
               );
             },
           ),
-        ),
-      ],
+          onTap: () {
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => LiveTrackerScreen(routeId: route.routeId),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 }

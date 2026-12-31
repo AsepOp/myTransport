@@ -8,8 +8,9 @@ import '../widgets/delay_alert_banner.dart';
 import '../widgets/route_badge.dart';
 import 'report_form_screen.dart';
 
-/// Screen 7: Vertical transit-line Schedule & Timetable with departure chips
-/// and a pinned live ETA footer bar.
+/// Screen 7: Clock-aware & live-GPS vertical transit-line Schedule & Timetable.
+/// Defaults to the active "Live Bus" trip computed from the phone clock + live
+/// directional ETA, followed only by upcoming scheduled departures.
 class ScheduleScreen extends StatefulWidget {
   final String routeId;
 
@@ -20,8 +21,24 @@ class ScheduleScreen extends StatefulWidget {
 }
 
 class _ScheduleScreenState extends State<ScheduleScreen> {
-  int _selectedDepartureIndex = 0;
+  /// `-1` means the active Live Bus trip; `>= 0` selects an upcoming departure.
+  int _selectedChipIndex = -1;
   int _selectedStopIndex = 0;
+  bool _didInitStop = false;
+
+  int _parseClockMinutes(String hhmm) {
+    final parts = hhmm.split(':');
+    if (parts.length != 2) return 0;
+    final h = int.tryParse(parts[0]) ?? 0;
+    final m = int.tryParse(parts[1]) ?? 0;
+    return h * 60 + m;
+  }
+
+  String _formatClock(DateTime dt) {
+    final hh = dt.hour.toString().padLeft(2, '0');
+    final mm = dt.minute.toString().padLeft(2, '0');
+    return '$hh:$mm';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -36,20 +53,36 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       );
     }
 
-    final departures = route.scheduledDepartures;
+    final now = DateTime.now();
+    final nowMinutes = now.hour * 60 + now.minute;
+
+    // Filter out past departures so e.g. 11:00 isn't shown as active at 15:00.
+    final todayUpcoming = route.scheduledDepartures
+        .where((t) => _parseClockMinutes(t) >= nowMinutes)
+        .toList();
+    final showingTomorrow = todayUpcoming.isEmpty;
+    final visibleDepartures =
+        showingTomorrow ? route.scheduledDepartures : todayUpcoming;
+
     final stops = route.stopsList;
-    if (_selectedDepartureIndex >= departures.length) {
-      _selectedDepartureIndex = 0;
+    if (!_didInitStop && stops.isNotEmpty) {
+      _didInitStop = true;
+      _selectedStopIndex = transit.getNextUpcomingStopIndex(route);
+    }
+    if (_selectedChipIndex >= visibleDepartures.length) {
+      _selectedChipIndex = -1;
     }
     if (_selectedStopIndex >= stops.length) {
-      _selectedStopIndex = 0;
+      _selectedStopIndex = stops.isEmpty ? 0 : stops.length - 1;
     }
 
-    final selectedDeparture =
-        departures.isNotEmpty ? departures[_selectedDepartureIndex] : '08:00';
+    final isLiveTrip = _selectedChipIndex < 0;
+    final selectedDeparture = !isLiveTrip && visibleDepartures.isNotEmpty
+        ? visibleDepartures[_selectedChipIndex]
+        : null;
     final selectedStop = stops.isNotEmpty ? stops[_selectedStopIndex] : null;
     final summary = transit.getCrowdSyncForRoute(route.routeId);
-    final eta = transit.getEstimatedEtaMinutes(
+    final selectedDirectionalEta = transit.getDirectionalEta(
       route: route,
       targetStop: selectedStop,
     );
@@ -100,7 +133,11 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Choose a departure time and tap any stop:',
+                  isLiveTrip
+                      ? 'Showing live ETA from current bus position (${_formatClock(now)})'
+                      : showingTomorrow
+                          ? 'Today\'s trips ended • showing tomorrow\'s $selectedDeparture departure'
+                          : 'Upcoming scheduled departure at $selectedDeparture',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: colorScheme.onSurfaceVariant,
                       ),
@@ -110,16 +147,33 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: [
-                      for (var idx = 0; idx < departures.length; idx++) ...[
+                      ChoiceChip(
+                        avatar: Icon(
+                          Icons.gps_fixed_rounded,
+                          size: 16,
+                          color: isLiveTrip
+                              ? routeColor
+                              : colorScheme.onSurfaceVariant,
+                        ),
+                        label: const Text('Live Bus'),
+                        selected: isLiveTrip,
+                        onSelected: (_) {
+                          setState(() => _selectedChipIndex = -1);
+                        },
+                      ),
+                      for (var idx = 0; idx < visibleDepartures.length; idx++) ...[
+                        const SizedBox(width: 8),
                         ChoiceChip(
-                          label: Text(departures[idx]),
-                          selected: idx == _selectedDepartureIndex,
+                          label: Text(
+                            showingTomorrow
+                                ? 'Tmr ${visibleDepartures[idx]}'
+                                : visibleDepartures[idx],
+                          ),
+                          selected: idx == _selectedChipIndex,
                           onSelected: (_) {
-                            setState(() => _selectedDepartureIndex = idx);
+                            setState(() => _selectedChipIndex = idx);
                           },
                         ),
-                        if (idx < departures.length - 1)
-                          const SizedBox(width: 8),
                       ],
                     ],
                   ),
@@ -136,151 +190,192 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
 
           // Vertical Transit Line Timeline
           Expanded(
-            child: Container(
-              margin: const EdgeInsets.symmetric(horizontal: 16),
-              decoration: BoxDecoration(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Material(
                 color: colorScheme.surfaceContainerLow,
                 borderRadius: const BorderRadius.vertical(
                   top: Radius.circular(20),
                 ),
-              ),
-              child: ListView.builder(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 16,
-                ),
-                itemCount: stops.length,
-                itemBuilder: (context, index) {
-                  final stop = stops[index];
-                  final isSelected = index == _selectedStopIndex;
-                  final isLast = index == stops.length - 1;
-                  final scheduledTime = Formatters.addMinutesToClock(
-                    selectedDeparture,
-                    stop.offsetMinutes,
-                  );
-                  final estimatedTime = summary.hasDelayAlert
-                      ? Formatters.addMinutesToClock(
-                          scheduledTime,
-                          summary.estimatedDelayMinutes,
-                        )
-                      : scheduledTime;
+                clipBehavior: Clip.antiAlias,
+                child: ListView.builder(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 16,
+                  ),
+                  itemCount: stops.length,
+                  itemBuilder: (context, index) {
+                    final stop = stops[index];
+                    final isSelected = index == _selectedStopIndex;
+                    final isLast = index == stops.length - 1;
 
-                  return InkWell(
-                    onTap: () => setState(() => _selectedStopIndex = index),
-                    borderRadius: BorderRadius.circular(12),
-                    child: IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          // Vertical route line + stop dot
-                          SizedBox(
-                            width: 28,
-                            child: Column(
-                              children: [
-                                Container(
-                                  width: 3,
-                                  height: 16,
-                                  color: index == 0
-                                      ? Colors.transparent
-                                      : routeColor.withValues(alpha: 0.7),
-                                ),
-                                Container(
-                                  width: isSelected ? 16 : 12,
-                                  height: isSelected ? 16 : 12,
-                                  decoration: BoxDecoration(
-                                    color: isSelected
-                                        ? routeColor
-                                        : colorScheme.surface,
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: isSelected
-                                          ? Colors.white
-                                          : routeColor,
-                                      width: 3,
-                                    ),
-                                  ),
-                                ),
-                                Expanded(
-                                  child: Container(
-                                    width: 3,
-                                    color: isLast
-                                        ? Colors.transparent
-                                        : routeColor.withValues(alpha: 0.7),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Container(
-                              margin: const EdgeInsets.only(bottom: 12),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 12,
-                              ),
-                              decoration: BoxDecoration(
-                                color: isSelected
-                                    ? colorScheme.surfaceContainerHigh
-                                    : Colors.transparent,
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Row(
+                    final stopEta = transit.getDirectionalEta(
+                      route: route,
+                      targetStop: stop,
+                    );
+                    final isPassed = isLiveTrip && stopEta.hasPassed;
+
+                    late final String rightTimeText;
+                    late final String subtitleText;
+                    if (isLiveTrip) {
+                      if (isPassed) {
+                        rightTimeText = 'Passed';
+                        subtitleText = 'Bus already passed this stop';
+                      } else {
+                        final liveArrival =
+                            now.add(Duration(minutes: stopEta.minutes));
+                        rightTimeText = _formatClock(liveArrival);
+                        subtitleText = summary.hasDelayAlert
+                            ? '~${stopEta.minutes} min away (+${summary.estimatedDelayMinutes}m delay)'
+                            : '~${stopEta.minutes} min away • Live GPS';
+                      }
+                    } else {
+                      final dep = selectedDeparture ?? '08:00';
+                      final scheduledTime = Formatters.addMinutesToClock(
+                        dep,
+                        stop.offsetMinutes,
+                      );
+                      final adjustedTime = summary.hasDelayAlert
+                          ? Formatters.addMinutesToClock(
+                              scheduledTime,
+                              summary.estimatedDelayMinutes,
+                            )
+                          : scheduledTime;
+                      rightTimeText = adjustedTime;
+                      subtitleText = summary.hasDelayAlert
+                          ? 'Scheduled $scheduledTime (+${summary.estimatedDelayMinutes}m delay)'
+                          : 'Stop ${index + 1} • +${stop.offsetMinutes} min from origin';
+                    }
+
+                    final dotColor = isPassed
+                        ? colorScheme.outline
+                        : (isSelected ? routeColor : colorScheme.surface);
+                    final lineColor = isPassed
+                        ? colorScheme.outlineVariant
+                        : routeColor.withValues(alpha: 0.7);
+
+                    return InkWell(
+                      onTap: () => setState(() => _selectedStopIndex = index),
+                      borderRadius: BorderRadius.circular(12),
+                      child: IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            // Vertical route line + stop dot
+                            SizedBox(
+                              width: 28,
+                              child: Column(
                                 children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          stop.name,
-                                          style: TextStyle(
-                                            fontWeight: isSelected
-                                                ? FontWeight.w800
-                                                : FontWeight.w600,
-                                            fontSize: 15,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          summary.hasDelayAlert
-                                              ? 'Est. $estimatedTime (+${summary.estimatedDelayMinutes}m delay)'
-                                              : 'Stop ${index + 1} • +${stop.offsetMinutes} min from origin',
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .bodySmall
-                                              ?.copyWith(
-                                                color: summary.hasDelayAlert
-                                                    ? colorScheme.error
-                                                    : colorScheme
-                                                        .onSurfaceVariant,
-                                              ),
-                                        ),
-                                      ],
+                                  Container(
+                                    width: 3,
+                                    height: 16,
+                                    color: index == 0
+                                        ? Colors.transparent
+                                        : lineColor,
+                                  ),
+                                  Container(
+                                    width: isSelected ? 16 : 12,
+                                    height: isSelected ? 16 : 12,
+                                    decoration: BoxDecoration(
+                                      color: dotColor,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: isPassed
+                                            ? colorScheme.outline
+                                            : (isSelected
+                                                ? Colors.white
+                                                : routeColor),
+                                        width: 3,
+                                      ),
                                     ),
                                   ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    scheduledTime,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleSmall
-                                        ?.copyWith(
-                                          fontWeight: FontWeight.w800,
-                                          fontFeatures: const [
-                                            FontFeature.tabularFigures(),
-                                          ],
-                                        ),
+                                  Expanded(
+                                    child: Container(
+                                      width: 3,
+                                      color: isLast
+                                          ? Colors.transparent
+                                          : lineColor,
+                                    ),
                                   ),
                                 ],
                               ),
                             ),
-                          ),
-                        ],
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Container(
+                                margin: const EdgeInsets.only(bottom: 12),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 12,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: isSelected
+                                      ? colorScheme.surfaceContainerHigh
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            stop.name,
+                                            style: TextStyle(
+                                              fontWeight: isSelected
+                                                  ? FontWeight.w800
+                                                  : FontWeight.w600,
+                                              fontSize: 15,
+                                              color: isPassed
+                                                  ? colorScheme.onSurfaceVariant
+                                                  : null,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            subtitleText,
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .bodySmall
+                                                ?.copyWith(
+                                                  color: (!isPassed &&
+                                                          summary.hasDelayAlert)
+                                                      ? colorScheme.error
+                                                      : colorScheme
+                                                          .onSurfaceVariant,
+                                                ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      rightTimeText,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleSmall
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w800,
+                                            color: isPassed
+                                                ? colorScheme.onSurfaceVariant
+                                                : null,
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  );
-                },
+                    );
+                  },
+                ),
               ),
             ),
           ),
@@ -299,7 +394,14 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.timer_outlined, color: routeColor),
+                    Icon(
+                      selectedDirectionalEta.hasPassed
+                          ? Icons.check_circle_outline_rounded
+                          : Icons.timer_outlined,
+                      color: selectedDirectionalEta.hasPassed
+                          ? colorScheme.onSurfaceVariant
+                          : routeColor,
+                    ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
@@ -310,9 +412,11 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                             style: const TextStyle(fontWeight: FontWeight.w700),
                           ),
                           Text(
-                            summary.hasDelayAlert
-                                ? 'Estimated arrival: ~$eta min (adjusted for delay)'
-                                : 'Estimated arrival: ~$eta min',
+                            selectedDirectionalEta.hasPassed
+                                ? 'Live bus already passed • heading to ${route.destinationName}'
+                                : summary.hasDelayAlert
+                                    ? 'Live bus ETA: ~${selectedDirectionalEta.minutes} min (${_formatClock(now.add(Duration(minutes: selectedDirectionalEta.minutes)))}, adjusted for delay)'
+                                    : 'Live bus ETA: ~${selectedDirectionalEta.minutes} min (${_formatClock(now.add(Duration(minutes: selectedDirectionalEta.minutes)))})',
                             style: Theme.of(context)
                                 .textTheme
                                 .bodySmall

@@ -473,13 +473,53 @@ class TransitProvider extends ChangeNotifier {
     }
   }
 
+  /// Ensures every active route in [_routes] has a corresponding [LiveBus]
+  /// entry even if Firestore's `live_buses` collection only contains a subset.
+  List<LiveBus> _mergeMissingRouteBuses(List<LiveBus> incoming) {
+    final merged = List<LiveBus>.from(incoming);
+    final now = DateTime.now();
+    final defaults = SeedData.initialLiveBuses(now);
+
+    for (final route in _routes) {
+      final hasBus = merged.any((b) => b.routeId == route.routeId);
+      if (hasBus) continue;
+
+      LiveBus? seeded;
+      for (final d in defaults) {
+        if (d.routeId == route.routeId) {
+          seeded = d;
+          break;
+        }
+      }
+      if (seeded != null) {
+        merged.add(seeded);
+      } else if (route.stopsList.isNotEmpty) {
+        final first = route.stopsList.first;
+        merged.add(
+          LiveBus(
+            busId: 'bus_${route.routeId}',
+            routeId: route.routeId,
+            latitude: first.latitude,
+            longitude: first.longitude,
+            estimatedArrivalMins: 8,
+            occupancyStatus: OccupancyLevels.unknown,
+            updatedBy: 'authorized_simulator',
+            simulationMode: true,
+            lastUpdated: now,
+          ),
+        );
+      }
+    }
+    return merged;
+  }
+
   /// Advances simulated buses one step along their routes.
-  /// Pass a larger [stepFraction] (e.g. `0.12`) for manual one-tap stepping.
   Future<void> stepSimulatorOnce({double stepFraction = 0.05}) async {
     if (_isSteppingSimulator || _isDisposed) return;
     _isSteppingSimulator = true;
 
     try {
+      _liveBuses = _mergeMissingRouteBuses(_liveBuses);
       final targetBusIds = _liveBuses.map((b) => b.busId).toList();
       final now = DateTime.now();
 
@@ -567,6 +607,7 @@ class TransitProvider extends ChangeNotifier {
       (data) {
         if (_isDisposed) return;
         _routes = data;
+        _liveBuses = _mergeMissingRouteBuses(_liveBuses);
         _safeNotify();
         for (final route in data) {
           if (!_roadRoutingService.hasResolvedPath(route.routeId)) {
@@ -583,7 +624,7 @@ class TransitProvider extends ChangeNotifier {
     _busesSub = _backend.streamLiveBuses().listen(
       (data) {
         if (_isDisposed || _localPreviewOnly) return;
-        _liveBuses = data;
+        _liveBuses = _mergeMissingRouteBuses(data);
         _safeNotify();
       },
       onError: (Object e) {

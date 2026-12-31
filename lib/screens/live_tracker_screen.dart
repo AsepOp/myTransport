@@ -442,6 +442,18 @@ class _LiveTrackerScreenState extends State<LiveTrackerScreen> {
                       children: [
                         Expanded(
                           child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              backgroundColor: isDark
+                                  ? Colors.white.withValues(alpha: 0.14)
+                                  : Colors.black.withValues(alpha: 0.06),
+                              foregroundColor: colorScheme.onSurface,
+                              side: BorderSide(
+                                color: isDark
+                                    ? Colors.white.withValues(alpha: 0.36)
+                                    : Colors.black.withValues(alpha: 0.20),
+                                width: 1.3,
+                              ),
+                            ),
                             onPressed: () {
                               Navigator.of(context).push(
                                 MaterialPageRoute<void>(

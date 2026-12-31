@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../widgets/app_drawer.dart';
+import '../widgets/glass_nav_bar.dart';
 import 'favorites_screen.dart';
 import 'home_screen.dart';
 import 'profile_screen.dart';
@@ -60,6 +61,7 @@ class _MainShellState extends State<MainShell> {
 
     return Scaffold(
       key: _scaffoldKey,
+      extendBody: true,
       appBar: isMapHome
           ? null
           : AppBar(
@@ -85,38 +87,27 @@ class _MainShellState extends State<MainShell> {
           const ProfileScreen(),
         ],
       ),
-      bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          border: Border(
-            top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+      bottomNavigationBar: GlassNavBar(
+        currentIndex: _currentIndex,
+        onTap: _switchTab,
+        items: const [
+          GlassNavItem(
+            icon: Icons.explore_outlined,
+            label: 'Home',
           ),
-        ),
-        child: NavigationBar(
-          selectedIndex: _currentIndex,
-          onDestinationSelected: _switchTab,
-          destinations: const [
-            NavigationDestination(
-              icon: Icon(Icons.explore_outlined),
-              selectedIcon: Icon(Icons.explore_rounded),
-              label: 'Home',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.directions_bus_outlined),
-              selectedIcon: Icon(Icons.directions_bus_rounded),
-              label: 'Routes',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.star_outline_rounded),
-              selectedIcon: Icon(Icons.star_rounded),
-              label: 'Favorites',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.person_outline_rounded),
-              selectedIcon: Icon(Icons.person_rounded),
-              label: 'Profile',
-            ),
-          ],
-        ),
+          GlassNavItem(
+            icon: Icons.directions_bus_outlined,
+            label: 'Routes',
+          ),
+          GlassNavItem(
+            icon: Icons.star_outline_rounded,
+            label: 'Favorites',
+          ),
+          GlassNavItem(
+            icon: Icons.person_outline_rounded,
+            label: 'Profile',
+          ),
+        ],
       ),
     );
   }

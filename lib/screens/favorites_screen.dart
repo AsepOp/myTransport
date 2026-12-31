@@ -77,7 +77,7 @@ class FavoritesScreen extends StatelessWidget {
     }
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 112),
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),

@@ -32,7 +32,7 @@ void main() {
 
     expect(find.text('Live Buses'), findsOneWidget);
     expect(find.text('View all (4)'), findsOneWidget);
-    expect(find.text('Routes'), findsWidgets);
+    expect(find.byTooltip('Routes'), findsOneWidget);
 
     // T04: Navigate to Routes tab and verify dynamic route catalog list.
     await tester.tap(find.byIcon(Icons.directions_bus_outlined));

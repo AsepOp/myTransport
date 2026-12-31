@@ -7,6 +7,7 @@ import '../providers/auth_provider.dart';
 import '../providers/transit_provider.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
+import '../widgets/activity_card.dart';
 import '../widgets/occupancy_badge.dart';
 
 /// Screen 8: Validated passenger incident & CrowdSync occupancy reporting form,
@@ -546,93 +547,53 @@ class _ReportFormScreenState extends State<ReportFormScreen> {
               ),
             )
           else
-            Material(
-              color: colorScheme.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(20),
-              clipBehavior: Clip.antiAlias,
-              child: ListView.separated(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: routeReports.length,
-                separatorBuilder: (_, _) => Divider(
-                  height: 1,
-                  indent: 16,
-                  endIndent: 16,
-                  color: colorScheme.outlineVariant,
-                ),
-                itemBuilder: (context, index) {
-                  final report = routeReports[index];
-                  final isOwner = auth.currentUser?.userId == report.userId;
-                  final isExpired = report.isExpiredAt(DateTime.now());
+            ListView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: routeReports.length,
+              itemBuilder: (context, index) {
+                final report = routeReports[index];
+                final isOwner = auth.currentUser?.userId == report.userId;
+                final isExpired = report.isExpiredAt(DateTime.now());
+                final routeNum =
+                    transit.getRouteById(report.routeId)?.routeNumber ??
+                        report.routeId;
 
-                  return ListTile(
-                    contentPadding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
-                    title: Row(
-                      children: [
-                        Text(
-                          report.issueType,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 15,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        OccupancyBadge(
-                          status: report.occupancyLevel,
-                          compact: true,
-                        ),
-                      ],
-                    ),
-                    subtitle: Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            report.description,
-                            style: TextStyle(color: colorScheme.onSurface),
-                          ),
-                          const SizedBox(height: 5),
-                          Text(
-                            '${report.reporterName} • ${Formatters.timeAgo(report.timestamp)}'
-                            '${isExpired ? ' • Expired' : ''}'
-                            '${isOwner ? ' • You' : ''}',
-                            style: Theme.of(context)
-                                .textTheme
-                                .labelSmall
-                                ?.copyWith(
-                                  color: colorScheme.onSurfaceVariant,
-                                ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    trailing: isOwner
-                        ? Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (!isExpired)
-                                IconButton(
-                                  tooltip: 'Edit report',
-                                  icon:
-                                      const Icon(Icons.edit_outlined, size: 20),
-                                  onPressed: () => _startEditing(report),
-                                ),
+                return ActivityCard(
+                  timestamp:
+                      '${Formatters.timeAgo(report.timestamp)}${isExpired ? ' • Expired' : ''}',
+                  idTag: '#$routeNum • ${report.issueType}',
+                  authorName: isOwner
+                      ? '${report.reporterName} (You)'
+                      : report.reporterName,
+                  description:
+                      '${report.description} — Occupancy: ${report.occupancyLevel}',
+                  trailing: isOwner
+                      ? Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (!isExpired)
                               IconButton(
-                                tooltip: 'Delete report',
-                                icon: Icon(
-                                  Icons.delete_outline_rounded,
-                                  size: 20,
-                                  color: colorScheme.error,
-                                ),
-                                onPressed: () => _confirmDelete(report),
+                                tooltip: 'Edit report',
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(Icons.edit_outlined, size: 19),
+                                onPressed: () => _startEditing(report),
                               ),
-                            ],
-                          )
-                        : null,
-                  );
-                },
-              ),
+                            IconButton(
+                              tooltip: 'Delete report',
+                              visualDensity: VisualDensity.compact,
+                              icon: Icon(
+                                Icons.delete_outline_rounded,
+                                size: 19,
+                                color: colorScheme.error,
+                              ),
+                              onPressed: () => _confirmDelete(report),
+                            ),
+                          ],
+                        )
+                      : null,
+                );
+              },
             ),
         ],
       ),

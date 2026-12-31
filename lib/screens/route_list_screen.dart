@@ -119,7 +119,7 @@ class _RouteListScreenState extends State<RouteListScreen> {
                   ),
                 )
               : Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 104),
                   child: Material(
                     color: colorScheme.surfaceContainerLow,
                     borderRadius: BorderRadius.circular(20),

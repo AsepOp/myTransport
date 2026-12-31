@@ -69,7 +69,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         user != null ? transit.getReportsByUser(user.userId) : const [];
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 112),
       children: [
         // User Profile Header
         Container(

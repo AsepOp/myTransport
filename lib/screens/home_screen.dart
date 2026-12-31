@@ -5,6 +5,7 @@ import '../models/bus_route.dart';
 import '../providers/auth_provider.dart';
 import '../providers/transit_provider.dart';
 import '../utils/formatters.dart';
+import '../widgets/activity_card.dart';
 import '../widgets/delay_alert_banner.dart';
 import '../widgets/glass_card.dart';
 import '../widgets/occupancy_badge.dart';
@@ -205,7 +206,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   : Colors.white.withValues(alpha: 0.80),
               child: ListView(
                 controller: scrollController,
-                padding: const EdgeInsets.fromLTRB(18, 10, 18, 28),
+                padding: const EdgeInsets.fromLTRB(18, 10, 18, 112),
                 children: [
                   // Drag handle
                   Center(
@@ -363,42 +364,23 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     )
                   else
-                    for (var i = 0; i < recentReports.length; i++) ...[
+                    for (final report in recentReports)
                       Builder(
                         builder: (context) {
-                          final report = recentReports[i];
                           final route = transit.getRouteById(report.routeId);
-                          return ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            leading: Icon(
-                              report.issueType == 'Delay'
-                                  ? Icons.schedule_rounded
-                                  : report.issueType == 'Breakdown'
-                                      ? Icons.build_circle_outlined
-                                      : Icons.groups_rounded,
-                              color: colorScheme.primary,
-                            ),
-                            title: Text(
-                              '${route?.routeNumber ?? report.routeId} • ${report.issueType} (${report.occupancyLevel})',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w600,
-                                fontSize: 13.5,
-                              ),
-                            ),
-                            subtitle: Text(
-                              '${report.description} • ${Formatters.timeAgo(report.timestamp)}',
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                          return ActivityCard(
+                            timestamp: Formatters.timeAgo(report.timestamp),
+                            idTag:
+                                '#${route?.routeNumber ?? report.routeId} • ${report.issueType}',
+                            authorName: report.reporterName,
+                            description:
+                                '${report.description} (${report.occupancyLevel})',
                             onTap: route != null
                                 ? () => _openLiveTracker(context, route)
                                 : null,
                           );
                         },
                       ),
-                      if (i < recentReports.length - 1)
-                        Divider(height: 1, color: colorScheme.outlineVariant),
-                    ],
                 ],
               ),
             );

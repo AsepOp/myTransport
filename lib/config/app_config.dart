@@ -8,8 +8,10 @@ class AppConfig {
   /// so real Kuala Terengganu / UMT streets load with zero API key required.
   static const bool hasGoogleMapsApiKey = true;
 
-  /// Default map renderer preference.
-  static const bool defaultUseGoogleMaps = hasGoogleMapsApiKey;
+  /// Default map renderer preference. Uses free OpenStreetMap by default so
+  /// live road-snapped routes load without requiring Google Cloud billing;
+  /// users can still toggle to Google Maps in Profile or Live Tracker.
+  static const bool defaultUseGoogleMaps = false;
 
   /// Time window (in minutes) during which passenger CrowdSync reports remain
   /// valid before expiring as stale.

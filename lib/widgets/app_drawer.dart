@@ -182,8 +182,17 @@ class AppDrawer extends StatelessWidget {
                     title: const Text('Step Simulated Bus Once'),
                     subtitle: const Text('Advance demo buses one stop segment'),
                     onTap: () {
+                      final messenger = ScaffoldMessenger.of(context);
                       Navigator.pop(context);
-                      transit.stepSimulatorOnce();
+                      transit.stepSimulatorOnce(stepFraction: 0.12);
+                      messenger.showSnackBar(
+                        const SnackBar(
+                          duration: Duration(seconds: 2),
+                          content: Text(
+                            'Advanced simulated buses along their routes.',
+                          ),
+                        ),
+                      );
                     },
                   ),
                   ListTile(

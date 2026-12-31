@@ -305,7 +305,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ListTile(
                   leading: const Icon(Icons.skip_next_rounded),
                   title: const Text('Step Simulated Bus Once'),
-                  onTap: transit.stepSimulatorOnce,
+                  onTap: () {
+                    transit.stepSimulatorOnce(stepFraction: 0.12);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        duration: Duration(seconds: 2),
+                        content: Text(
+                          'Advanced simulated buses along their routes.',
+                        ),
+                      ),
+                    );
+                  },
                 ),
                 Divider(height: 1, color: colorScheme.outlineVariant),
                 SwitchListTile(

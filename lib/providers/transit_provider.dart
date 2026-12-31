@@ -53,6 +53,7 @@ class TransitProvider extends ChangeNotifier {
   Timer? _simulatorTimer;
   bool _isSimulatorRunning = false;
   bool _isSteppingSimulator = false;
+  bool _localPreviewOnly = false;
   bool _isDisposed = false;
   String? _simulatorNotice;
   final Map<String, double> _simProgress = {
@@ -264,6 +265,7 @@ class TransitProvider extends ChangeNotifier {
     _cancelStreams();
     _searchQuery = '';
     _simulatorNotice = null;
+    _localPreviewOnly = false;
     _lastError = null;
     _lastSubmittedAt.clear();
     _reports = [];
@@ -472,7 +474,8 @@ class TransitProvider extends ChangeNotifier {
   }
 
   /// Advances simulated buses one step along their routes.
-  Future<void> stepSimulatorOnce() async {
+  /// Pass a larger [stepFraction] (e.g. `0.12`) for manual one-tap stepping.
+  Future<void> stepSimulatorOnce({double stepFraction = 0.05}) async {
     if (_isSteppingSimulator || _isDisposed) return;
     _isSteppingSimulator = true;
 
@@ -489,7 +492,7 @@ class TransitProvider extends ChangeNotifier {
         final route = getRouteById(currentBus.routeId);
         if (route == null || route.stopsList.length < 2) continue;
 
-        final nextT = ((_simProgress[busId] ?? 0.0) + 0.05) % 1.0;
+        final nextT = ((_simProgress[busId] ?? 0.0) + stepFraction) % 1.0;
         _simProgress[busId] = nextT;
 
         final pos = CrowdSyncEngine.interpolateAlongPath(
@@ -497,12 +500,13 @@ class TransitProvider extends ChangeNotifier {
           nextT,
         );
         final summary = getCrowdSyncForRoute(route.routeId, now: now);
-        final eta = CrowdSyncEngine.estimateArrivalMinutes(
+        final eta = CrowdSyncEngine.estimateDirectionalArrival(
+          roadPath: getRoadPathForRoute(route),
           busLat: pos.lat,
           busLng: pos.lng,
           targetStop: route.stopsList.last,
           delayAdjustmentMins: summary.estimatedDelayMinutes,
-        );
+        ).minutes;
 
         final updatedBus = currentBus.copyWith(
           latitude: pos.lat,
@@ -514,6 +518,14 @@ class TransitProvider extends ChangeNotifier {
           lastUpdated: now,
         );
 
+        if (_localPreviewOnly) {
+          final freshIdx = _liveBuses.indexWhere((b) => b.busId == busId);
+          if (freshIdx >= 0) {
+            _liveBuses = List<LiveBus>.from(_liveBuses)..[freshIdx] = updatedBus;
+          }
+          continue;
+        }
+
         try {
           await _backend.updateSimulatedBusPosition(updatedBus);
           if (_isDisposed) return;
@@ -522,16 +534,18 @@ class TransitProvider extends ChangeNotifier {
           if (_isDisposed) return;
           // When connected to Firebase with a standard 'passenger' role, Firestore
           // Security Rules protect live_buses from direct passenger writes.
-          // Fall back cleanly to local UI simulation preview.
+          // Lock into local preview mode so Firestore rollback snapshots don't
+          // overwrite simulated positions back to stale coordinates.
+          _localPreviewOnly = true;
           final freshIdx = _liveBuses.indexWhere((b) => b.busId == busId);
           if (freshIdx >= 0) {
             _liveBuses = List<LiveBus>.from(_liveBuses)..[freshIdx] = updatedBus;
           }
           _simulatorNotice =
               'Demo preview mode — bus movement is simulated locally on your device.';
-          _safeNotify();
         }
       }
+      _safeNotify();
     } finally {
       _isSteppingSimulator = false;
     }
@@ -568,7 +582,7 @@ class TransitProvider extends ChangeNotifier {
 
     _busesSub = _backend.streamLiveBuses().listen(
       (data) {
-        if (_isDisposed) return;
+        if (_isDisposed || _localPreviewOnly) return;
         _liveBuses = data;
         _safeNotify();
       },

@@ -121,6 +121,95 @@ class CrowdSyncEngine {
     return baseMins + delayAdjustmentMins;
   }
 
+  /// Total road distance in kilometers along [path].
+  static double pathLengthKm(List<(double lat, double lng)> path) {
+    if (path.length < 2) return 0.0;
+    var total = 0.0;
+    for (var i = 0; i < path.length - 1; i++) {
+      total += distanceKm(
+        path[i].$1,
+        path[i].$2,
+        path[i + 1].$1,
+        path[i + 1].$2,
+      );
+    }
+    return total;
+  }
+
+  /// Projects ([lat], [lng]) onto [path] and returns normalized progress in `[0.0, 1.0]`.
+  static double progressAlongPath(
+    List<(double lat, double lng)> path,
+    double lat,
+    double lng,
+  ) {
+    if (path.length < 2) return 0.0;
+    final cumulative = <double>[0.0];
+    var total = 0.0;
+    for (var i = 0; i < path.length - 1; i++) {
+      total += distanceKm(
+        path[i].$1,
+        path[i].$2,
+        path[i + 1].$1,
+        path[i + 1].$2,
+      );
+      cumulative.add(total);
+    }
+    if (total <= 0) return 0.0;
+
+    var bestIdx = 0;
+    var bestDist = double.infinity;
+    for (var i = 0; i < path.length; i++) {
+      final d = distanceKm(lat, lng, path[i].$1, path[i].$2);
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = i;
+      }
+    }
+    return (cumulative[bestIdx] / total).clamp(0.0, 1.0);
+  }
+
+  /// Direction-aware ETA along [roadPath].
+  ///
+  /// Returns `hasPassed: true` when the bus has already passed [targetStop]
+  /// along the route's forward travel direction (origin -> destination).
+  static ({bool hasPassed, int minutes}) estimateDirectionalArrival({
+    required List<(double lat, double lng)> roadPath,
+    required double busLat,
+    required double busLng,
+    required BusStop targetStop,
+    int delayAdjustmentMins = 0,
+  }) {
+    if (roadPath.length < 2) {
+      return (
+        hasPassed: false,
+        minutes: estimateArrivalMinutes(
+          busLat: busLat,
+          busLng: busLng,
+          targetStop: targetStop,
+          delayAdjustmentMins: delayAdjustmentMins,
+        ),
+      );
+    }
+
+    final busProgress = progressAlongPath(roadPath, busLat, busLng);
+    final stopProgress = progressAlongPath(
+      roadPath,
+      targetStop.latitude,
+      targetStop.longitude,
+    );
+
+    // Small 2% tolerance so a bus currently arriving at the stop isn't marked passed.
+    if (stopProgress + 0.02 < busProgress) {
+      return (hasPassed: true, minutes: 0);
+    }
+
+    final remainingFraction = (stopProgress - busProgress).clamp(0.0, 1.0);
+    final remainingKm = remainingFraction * pathLengthKm(roadPath);
+    const averageBusSpeedKmH = 26.0;
+    final baseMins = math.max(1, ((remainingKm / averageBusSpeedKmH) * 60).round());
+    return (hasPassed: false, minutes: baseMins + delayAdjustmentMins);
+  }
+
   /// Interpolates a position along [stops] for progress `t` in `[0.0, 1.0]`.
   static ({double lat, double lng}) interpolateAlongStops(
     List<BusStop> stops,

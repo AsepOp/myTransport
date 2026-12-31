@@ -178,8 +178,8 @@ class TransitProvider extends ChangeNotifier {
     }
   }
 
-  /// Computes approximate rule-based ETA (minutes) for a specific stop.
-  int getEstimatedEtaMinutes({
+  /// Direction-aware ETA for [targetStop] along [route]'s forward road path.
+  ({bool hasPassed, int minutes}) getDirectionalEta({
     required BusRoute route,
     BusStop? targetStop,
   }) {
@@ -188,14 +188,42 @@ class TransitProvider extends ChangeNotifier {
     final stop = targetStop ??
         (route.stopsList.isNotEmpty ? route.stopsList.last : null);
     if (bus == null || stop == null) {
-      return 6 + summary.estimatedDelayMinutes;
+      return (hasPassed: false, minutes: 6 + summary.estimatedDelayMinutes);
     }
-    return CrowdSyncEngine.estimateArrivalMinutes(
+    return CrowdSyncEngine.estimateDirectionalArrival(
+      roadPath: getRoadPathForRoute(route),
       busLat: bus.latitude,
       busLng: bus.longitude,
       targetStop: stop,
       delayAdjustmentMins: summary.estimatedDelayMinutes,
     );
+  }
+
+  /// Returns the index of the next upcoming stop ahead of the live bus.
+  int getNextUpcomingStopIndex(BusRoute route) {
+    final stops = route.stopsList;
+    if (stops.isEmpty) return 0;
+    final bus = getLiveBusForRoute(route.routeId);
+    if (bus == null) return 0;
+    final path = getRoadPathForRoute(route);
+    for (var i = 0; i < stops.length; i++) {
+      final res = CrowdSyncEngine.estimateDirectionalArrival(
+        roadPath: path,
+        busLat: bus.latitude,
+        busLng: bus.longitude,
+        targetStop: stops[i],
+      );
+      if (!res.hasPassed) return i;
+    }
+    return stops.length - 1;
+  }
+
+  /// Computes approximate rule-based ETA (minutes) for a specific stop.
+  int getEstimatedEtaMinutes({
+    required BusRoute route,
+    BusStop? targetStop,
+  }) {
+    return getDirectionalEta(route: route, targetStop: targetStop).minutes;
   }
 
   void setSearchQuery(String value) {

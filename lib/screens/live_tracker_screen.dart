@@ -31,6 +31,7 @@ class LiveTrackerScreen extends StatefulWidget {
 
 class _LiveTrackerScreenState extends State<LiveTrackerScreen> {
   int _selectedStopIndex = 0;
+  bool _didInitStop = false;
 
   @override
   Widget build(BuildContext context) {
@@ -49,6 +50,10 @@ class _LiveTrackerScreenState extends State<LiveTrackerScreen> {
     }
 
     final stops = route.stopsList;
+    if (!_didInitStop && stops.isNotEmpty) {
+      _didInitStop = true;
+      _selectedStopIndex = transit.getNextUpcomingStopIndex(route);
+    }
     if (_selectedStopIndex >= stops.length) {
       _selectedStopIndex = stops.isEmpty ? 0 : stops.length - 1;
     }
@@ -56,7 +61,7 @@ class _LiveTrackerScreenState extends State<LiveTrackerScreen> {
     final liveBus = transit.getLiveBusForRoute(route.routeId);
     final roadPath = transit.getRoadPathForRoute(route);
     final summary = transit.getCrowdSyncForRoute(route.routeId);
-    final eta = transit.getEstimatedEtaMinutes(
+    final directionalEta = transit.getDirectionalEta(
       route: route,
       targetStop: targetStop,
     );
@@ -231,37 +236,53 @@ class _LiveTrackerScreenState extends State<LiveTrackerScreen> {
                                 textBaseline: TextBaseline.alphabetic,
                                 children: [
                                   Text(
-                                    '$eta min',
+                                    directionalEta.hasPassed
+                                        ? 'Passed'
+                                        : '${directionalEta.minutes} min',
                                     style: Theme.of(context)
                                         .textTheme
                                         .headlineMedium
                                         ?.copyWith(
                                           fontWeight: FontWeight.w900,
+                                          color: directionalEta.hasPassed
+                                              ? colorScheme.onSurfaceVariant
+                                              : null,
                                           fontFeatures: const [
                                             FontFeature.tabularFigures(),
                                           ],
                                         ),
                                   ),
                                   const SizedBox(width: 8),
-                                  Text(
-                                    summary.hasDelayAlert
-                                        ? 'est. delayed'
-                                        : 'estimated',
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .bodySmall
-                                        ?.copyWith(
-                                          color: summary.hasDelayAlert
-                                              ? colorScheme.error
-                                              : colorScheme.onSurfaceVariant,
-                                          fontWeight: FontWeight.w600,
-                                        ),
+                                  Flexible(
+                                    child: Text(
+                                      directionalEta.hasPassed
+                                          ? 'heading to ${route.destinationName}'
+                                          : (summary.hasDelayAlert
+                                              ? 'est. delayed'
+                                              : 'estimated'),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall
+                                          ?.copyWith(
+                                            color: directionalEta.hasPassed
+                                                ? colorScheme.onSurfaceVariant
+                                                : (summary.hasDelayAlert
+                                                    ? colorScheme.error
+                                                    : colorScheme
+                                                        .onSurfaceVariant),
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                    ),
                                   ),
                                 ],
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                'To ${targetStop?.name ?? route.destinationName}',
+                                directionalEta.hasPassed
+                                    ? 'Bus already passed ${targetStop?.name ?? 'this stop'}'
+                                    : 'To ${targetStop?.name ?? route.destinationName}',
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: Theme.of(context)
@@ -390,11 +411,30 @@ class _LiveTrackerScreenState extends State<LiveTrackerScreen> {
                       child: Row(
                         children: [
                           for (var i = 0; i < stops.length; i++) ...[
-                            ChoiceChip(
-                              label: Text('${i + 1}. ${stops[i].name}'),
-                              selected: i == _selectedStopIndex,
-                              onSelected: (_) {
-                                setState(() => _selectedStopIndex = i);
+                            Builder(
+                              builder: (context) {
+                                final stopPassed = transit
+                                    .getDirectionalEta(
+                                      route: route,
+                                      targetStop: stops[i],
+                                    )
+                                    .hasPassed;
+                                return ChoiceChip(
+                                  label: Text(
+                                    stopPassed
+                                        ? '${i + 1}. ${stops[i].name} (Passed)'
+                                        : '${i + 1}. ${stops[i].name}',
+                                    style: stopPassed
+                                        ? TextStyle(
+                                            color: colorScheme.onSurfaceVariant,
+                                          )
+                                        : null,
+                                  ),
+                                  selected: i == _selectedStopIndex,
+                                  onSelected: (_) {
+                                    setState(() => _selectedStopIndex = i);
+                                  },
+                                );
                               },
                             ),
                             if (i < stops.length - 1) const SizedBox(width: 8),

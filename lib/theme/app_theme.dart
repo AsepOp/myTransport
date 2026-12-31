@@ -280,15 +280,35 @@ class AppTheme {
           foregroundColor: lightInk,
           side: const BorderSide(color: Color(0xFFD0D6E0)),
           minimumSize: const Size.fromHeight(50),
+          textStyle: const TextStyle(
+            fontWeight: FontWeight.w600,
+            fontSize: 14,
+          ),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
         ),
       ),
-      navigationBarTheme: const NavigationBarThemeData(
+      navigationBarTheme: NavigationBarThemeData(
         backgroundColor: lightSurface,
         surfaceTintColor: Colors.transparent,
+        indicatorColor: const Color(0xFFEEF1F5),
         height: 68,
+        labelTextStyle: WidgetStateProperty.resolveWith((states) {
+          final selected = states.contains(WidgetState.selected);
+          return TextStyle(
+            fontSize: 11.5,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            color: selected ? lightInk : lightMuted,
+          );
+        }),
+        iconTheme: WidgetStateProperty.resolveWith((states) {
+          final selected = states.contains(WidgetState.selected);
+          return IconThemeData(
+            color: selected ? lightInk : lightMuted,
+            size: 23,
+          );
+        }),
       ),
     );
   }

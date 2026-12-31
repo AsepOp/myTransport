@@ -40,8 +40,10 @@ void main() {
     expect(find.text('Route Catalog'), findsOneWidget);
     expect(find.textContaining('Kampus (UMT)'), findsOneWidget);
 
-    // T05: Navigate to Profile tab and scroll to Logout without GlobalKey errors.
+    // T05: Navigate to Profile tab, toggle Dark/Light theme, and scroll to Logout.
     await tester.tap(find.byIcon(Icons.person_outline_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OLED Dark Theme'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey('profile_logout_button')),

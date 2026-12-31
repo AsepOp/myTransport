@@ -1,13 +1,12 @@
-import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Dark editorial activity feed card inspired by minimalist journal UIs.
+/// Dark editorial activity feed card using the app's unified typography.
 ///
 /// Uses a `#242424` fill (adaptive in light mode), `20px` border radius,
-/// `16px` padding, `12px` vertical spacing (no dividers), a serif metadata row
-/// (`Newsreader`), a clean sans-serif body (`Inter`), a `40×40` rounded-square
-/// avatar (`borderRadius: 10`), optional rounded-square photo thumbnails,
-/// sage-green (`#76B87A`) keyword highlighting, and a `0.98x` scale-down press effect.
+/// `16px` padding, `12px` vertical spacing (no dividers), a muted metadata row
+/// (`timestamp` left, `#ID` right in `#9E9E9E`), a `40×40` rounded-square avatar
+/// or custom [leading], optional rounded-square photo thumbnails, sage-green
+/// (`#76B87A`) whole-word status keyword highlighting, and a `0.98x` tap scale.
 class ActivityCard extends StatefulWidget {
   final String timestamp;
   final String idTag;
@@ -55,8 +54,9 @@ class _ActivityCardState extends State<ActivityCard> {
       return [TextSpan(text: text, style: baseStyle)];
     }
 
+    // Whole-word match (\b) so "Unverified" does not falsely match "verified".
     final pattern = RegExp(
-      widget.highlightedKeywords.map(RegExp.escape).join('|'),
+      '\\b(?:${widget.highlightedKeywords.map(RegExp.escape).join('|')})\\b',
       caseSensitive: false,
     );
     final spans = <TextSpan>[];
@@ -89,6 +89,7 @@ class _ActivityCardState extends State<ActivityCard> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
 
     final cardColor = isDark ? _cardFillDark : colorScheme.surfaceContainerLow;
     final metaColor = isDark ? _metaGreyDark : colorScheme.onSurfaceVariant;
@@ -97,15 +98,21 @@ class _ActivityCardState extends State<ActivityCard> {
         ? const Color(0xFF323232)
         : colorScheme.surfaceContainerHigh;
 
-    final metaStyle = GoogleFonts.newsreader(
-      fontSize: 13.5,
+    final metaStyle = (textTheme.labelMedium ?? const TextStyle()).copyWith(
+      fontSize: 12.5,
       color: metaColor,
-      fontWeight: FontWeight.w500,
+      fontWeight: FontWeight.w600,
+      fontFeatures: const [FontFeature.tabularFigures()],
     );
-    final bodyStyle = GoogleFonts.inter(
-      fontSize: 14,
-      height: 1.45,
+    final titleStyle = (textTheme.titleSmall ?? const TextStyle()).copyWith(
+      fontSize: 14.5,
+      fontWeight: FontWeight.w700,
       color: bodyColor,
+    );
+    final bodyStyle = (textTheme.bodyMedium ?? const TextStyle()).copyWith(
+      fontSize: 13.5,
+      height: 1.45,
+      color: isDark ? const Color(0xFFC8C8C8) : colorScheme.onSurfaceVariant,
       fontWeight: FontWeight.w400,
     );
 
@@ -139,7 +146,7 @@ class _ActivityCardState extends State<ActivityCard> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Top serif metadata row (timestamp left, #ID right)
+                // Top metadata row (timestamp left, #ID right)
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -164,11 +171,7 @@ class _ActivityCardState extends State<ActivityCard> {
                           alignment: Alignment.center,
                           child: Text(
                             initial,
-                            style: GoogleFonts.inter(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                              color: bodyColor,
-                            ),
+                            style: titleStyle.copyWith(fontSize: 16),
                           ),
                         ),
                     const SizedBox(width: 12),
@@ -176,15 +179,8 @@ class _ActivityCardState extends State<ActivityCard> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            widget.authorName,
-                            style: GoogleFonts.inter(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w700,
-                              color: bodyColor,
-                            ),
-                          ),
-                          const SizedBox(height: 3),
+                          Text(widget.authorName, style: titleStyle),
+                          const SizedBox(height: 4),
                           Text.rich(
                             TextSpan(
                               children: _buildHighlightedSpans(

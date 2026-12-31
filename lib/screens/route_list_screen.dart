@@ -65,6 +65,10 @@ class _RouteListScreenState extends State<RouteListScreen> {
       );
     }
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final searchFill =
+        isDark ? const Color(0xFF242424) : colorScheme.surfaceContainerLow;
+
     return Column(
       children: [
         Padding(
@@ -76,6 +80,23 @@ class _RouteListScreenState extends State<RouteListScreen> {
             decoration: InputDecoration(
               hintText: 'Search bus number, destination, or stop...',
               prefixIcon: const Icon(Icons.search_rounded),
+              filled: true,
+              fillColor: searchFill,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(16),
+                borderSide: BorderSide.none,
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(16),
+                borderSide: BorderSide.none,
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(16),
+                borderSide: BorderSide(
+                  color: colorScheme.onSurface.withValues(alpha: 0.35),
+                  width: 1.2,
+                ),
+              ),
               suffixIcon: transit.searchQuery.isNotEmpty
                   ? IconButton(
                       icon: const Icon(Icons.clear_rounded),

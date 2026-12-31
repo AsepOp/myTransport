@@ -1,0 +1,27 @@
+/// Central application configuration for myTransport.
+class AppConfig {
+  AppConfig._();
+
+  /// Set to `true` ONLY after adding a real Google Maps API key to
+  /// `android/app/src/main/AndroidManifest.xml` (and `web/index.html` if
+  /// targeting Web). While `false`, the app uses OpenStreetMap (`flutter_map`)
+  /// so real Kuala Terengganu / UMT streets load with zero API key required.
+  static const bool hasGoogleMapsApiKey = true;
+
+  /// Default map renderer preference.
+  static const bool defaultUseGoogleMaps = hasGoogleMapsApiKey;
+
+  /// Time window (in minutes) during which passenger CrowdSync reports remain
+  /// valid before expiring as stale.
+  static const int crowdSyncWindowMinutes = 15;
+
+  /// Minimum number of valid recent 'Delay' reports on the same route required
+  /// to trigger the rule-based CrowdSync delay banner.
+  static const int delayAlertThreshold = 2;
+
+  /// Approximate rule-based ETA delay added (in minutes) per active delay alert.
+  static const int estimatedDelayAdjustmentMins = 4;
+
+  /// Default duration (in minutes) before a newly submitted report expires.
+  static const int reportExpiryMinutes = 30;
+}

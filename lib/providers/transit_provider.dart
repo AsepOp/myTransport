@@ -1,0 +1,497 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import '../config/app_config.dart';
+import '../data/seed_data.dart';
+import '../models/bus_route.dart';
+import '../models/crowdsync_summary.dart';
+import '../models/incident_report.dart';
+import '../models/live_bus.dart';
+import '../services/location_service.dart';
+import '../services/road_routing_service.dart';
+import '../services/transit_backend_service.dart';
+import '../utils/crowdsync_engine.dart';
+
+/// Represents a stop paired with its parent route and distance from the user.
+class NearbyStopInfo {
+  final BusRoute route;
+  final BusStop stop;
+  final double distanceKm;
+
+  const NearbyStopInfo({
+    required this.route,
+    required this.stop,
+    required this.distanceKm,
+  });
+}
+
+/// Manages bus routes, real-time Firestore streams, CrowdSync consensus,
+/// incident report CRUD, and the authorized GPS prototype simulator.
+class TransitProvider extends ChangeNotifier {
+  final TransitBackendService _backend;
+  final LocationService _locationService;
+  final RoadRoutingService _roadRoutingService;
+
+  List<BusRoute> _routes = List<BusRoute>.from(SeedData.routes);
+  List<LiveBus> _liveBuses = SeedData.initialLiveBuses(DateTime.now());
+  List<IncidentReport> _reports = [];
+
+  String _searchQuery = '';
+  bool _isSubmitting = false;
+  String? _lastError;
+
+  // Map renderer preference: defaults to interactive preview until API key is added.
+  bool _useGoogleMaps = AppConfig.defaultUseGoogleMaps;
+
+  // Geolocation state for nearby stops.
+  double _userLat = LocationService.defaultUmtLat;
+  double _userLng = LocationService.defaultUmtLng;
+  bool _isLiveUserGps = false;
+
+  // Authorized GPS simulator state (moves simulated buses along predefined routes).
+  Timer? _simulatorTimer;
+  bool _isSimulatorRunning = false;
+  bool _isSteppingSimulator = false;
+  bool _isDisposed = false;
+  String? _simulatorNotice;
+  final Map<String, double> _simProgress = {
+    'bus_t01': 0.28,
+    'bus_t02': 0.35,
+    'bus_t03': 0.50,
+    'bus_t04': 0.42,
+  };
+
+  StreamSubscription<List<BusRoute>>? _routesSub;
+  StreamSubscription<List<LiveBus>>? _busesSub;
+  StreamSubscription<List<IncidentReport>>? _reportsSub;
+
+  TransitProvider({
+    required this._backend,
+    LocationService? locationService,
+    RoadRoutingService? roadRoutingService,
+  })  : _locationService = locationService ?? LocationService(),
+        _roadRoutingService = roadRoutingService ?? RoadRoutingService() {
+    // In local demo mode there is no auth gate on streams, so start immediately.
+    // In Firebase mode, streams are started via startRealtimeSync() once authenticated
+    // so Firestore Security Rules don't terminate listeners with PERMISSION_DENIED.
+    if (!_backend.isFirebaseConnected) {
+      _startStreams();
+    }
+    refreshUserLocation();
+  }
+
+  List<BusRoute> get routes => _routes;
+  List<LiveBus> get liveBuses => _liveBuses;
+  List<IncidentReport> get reports => _reports;
+  String get searchQuery => _searchQuery;
+  bool get isSubmitting => _isSubmitting;
+  String? get lastError => _lastError;
+  bool get useGoogleMaps => _useGoogleMaps;
+  bool get isSimulatorRunning => _isSimulatorRunning;
+  String? get simulatorNotice => _simulatorNotice;
+  bool get isLiveUserGps => _isLiveUserGps;
+  bool get isFirebaseConnected => _backend.isFirebaseConnected;
+
+  List<BusRoute> get filteredRoutes {
+    final q = _searchQuery.trim().toLowerCase();
+    if (q.isEmpty) return _routes;
+    return _routes.where((route) {
+      final matchesHeader = route.routeNumber.toLowerCase().contains(q) ||
+          route.originName.toLowerCase().contains(q) ||
+          route.destinationName.toLowerCase().contains(q);
+      final matchesStop =
+          route.stopsList.any((s) => s.name.toLowerCase().contains(q));
+      return matchesHeader || matchesStop;
+    }).toList();
+  }
+
+  List<NearbyStopInfo> get nearbyStops {
+    final items = <NearbyStopInfo>[];
+    for (final route in _routes) {
+      for (final stop in route.stopsList) {
+        final dist = CrowdSyncEngine.distanceKm(
+          _userLat,
+          _userLng,
+          stop.latitude,
+          stop.longitude,
+        );
+        items.add(NearbyStopInfo(route: route, stop: stop, distanceKm: dist));
+      }
+    }
+    items.sort((a, b) => a.distanceKm.compareTo(b.distanceKm));
+    return items.take(5).toList();
+  }
+
+  List<({BusRoute route, CrowdSyncSummary summary})> get activeDelayAlerts {
+    final alerts = <({BusRoute route, CrowdSyncSummary summary})>[];
+    for (final route in _routes) {
+      final summary = getCrowdSyncForRoute(route.routeId);
+      if (summary.hasDelayAlert) {
+        alerts.add((route: route, summary: summary));
+      }
+    }
+    return alerts;
+  }
+
+  BusRoute? getRouteById(String routeId) {
+    for (final route in _routes) {
+      if (route.routeId == routeId) return route;
+    }
+    return null;
+  }
+
+  LiveBus? getLiveBusForRoute(String routeId) {
+    for (final bus in _liveBuses) {
+      if (bus.routeId == routeId) return bus;
+    }
+    return null;
+  }
+
+  CrowdSyncSummary getCrowdSyncForRoute(String routeId, {DateTime? now}) {
+    return CrowdSyncEngine.evaluate(
+      routeId: routeId,
+      allReports: _reports,
+      now: now,
+    );
+  }
+
+  List<IncidentReport> getReportsForRoute(String routeId) {
+    return _reports.where((r) => r.routeId == routeId).toList();
+  }
+
+  List<IncidentReport> getReportsByUser(String userId) {
+    return _reports.where((r) => r.userId == userId).toList();
+  }
+
+  /// Returns road-snapped polyline coordinates for [route] (using pre-baked
+  /// geometry for bundled routes and automatic OSRM routing for new routes).
+  List<(double lat, double lng)> getRoadPathForRoute(BusRoute route) {
+    return _roadRoutingService.getPathForRoute(route);
+  }
+
+  /// Resolves real road geometry via OSRM if [route] is not yet cached.
+  Future<void> ensureRoadPathLoaded(BusRoute route) async {
+    final updated = await _roadRoutingService.ensureRoadPath(route);
+    if (updated) {
+      _safeNotify();
+    }
+  }
+
+  /// Computes approximate rule-based ETA (minutes) for a specific stop.
+  int getEstimatedEtaMinutes({
+    required BusRoute route,
+    BusStop? targetStop,
+  }) {
+    final bus = getLiveBusForRoute(route.routeId);
+    final summary = getCrowdSyncForRoute(route.routeId);
+    final stop = targetStop ??
+        (route.stopsList.isNotEmpty ? route.stopsList.last : null);
+    if (bus == null || stop == null) {
+      return 6 + summary.estimatedDelayMinutes;
+    }
+    return CrowdSyncEngine.estimateArrivalMinutes(
+      busLat: bus.latitude,
+      busLng: bus.longitude,
+      targetStop: stop,
+      delayAdjustmentMins: summary.estimatedDelayMinutes,
+    );
+  }
+
+  void setSearchQuery(String value) {
+    if (_searchQuery == value) return;
+    _searchQuery = value;
+    _safeNotify();
+  }
+
+  void toggleMapRenderer(bool useGoogle) {
+    if (_useGoogleMaps == useGoogle) return;
+    _useGoogleMaps = useGoogle;
+    _safeNotify();
+  }
+
+  Future<void> refreshUserLocation() async {
+    final loc = await _locationService.getCurrentOrDefault();
+    if (_isDisposed) return;
+    _userLat = loc.lat;
+    _userLng = loc.lng;
+    _isLiveUserGps = loc.isLiveGps;
+    _safeNotify();
+  }
+
+  /// Starts (or restarts) real-time backend streams after authentication.
+  void startRealtimeSync() {
+    if (_isDisposed) return;
+    _lastError = null;
+    _startStreams();
+  }
+
+  /// Stops simulator, cancels active Firestore streams, and resets session state
+  /// before signing out so listeners don't hit PERMISSION_DENIED.
+  void handleSignOut() {
+    stopSimulator();
+    _cancelStreams();
+    _searchQuery = '';
+    _simulatorNotice = null;
+    _lastError = null;
+    _reports = [];
+    _routes = List<BusRoute>.from(SeedData.routes);
+    _liveBuses = SeedData.initialLiveBuses(DateTime.now());
+    _safeNotify();
+  }
+
+  Future<void> seedCloudDataIfNeeded() async {
+    await _backend.seedInitialDataIfEmpty();
+  }
+
+  // --- Incident Report CRUD ---
+
+  Future<bool> submitIncidentReport({
+    required String userId,
+    required String reporterName,
+    required String routeId,
+    required String issueType,
+    required String occupancyLevel,
+    required String description,
+  }) async {
+    _isSubmitting = true;
+    _lastError = null;
+    _safeNotify();
+
+    try {
+      final bus = getLiveBusForRoute(routeId);
+      final now = DateTime.now();
+      final report = IncidentReport(
+        reportId: '',
+        userId: userId,
+        reporterName: reporterName,
+        busId: bus?.busId ?? 'bus_$routeId',
+        routeId: routeId,
+        issueType: issueType,
+        occupancyLevel: occupancyLevel,
+        description: description.trim(),
+        timestamp: now,
+        expiresAt:
+            now.add(const Duration(minutes: AppConfig.reportExpiryMinutes)),
+      );
+      await _backend.createIncidentReport(report);
+      return true;
+    } catch (e) {
+      _lastError = _cleanError(e);
+      return false;
+    } finally {
+      _isSubmitting = false;
+      _safeNotify();
+    }
+  }
+
+  Future<bool> updateIncidentReport({
+    required String reportId,
+    required String issueType,
+    required String occupancyLevel,
+    required String description,
+  }) async {
+    _isSubmitting = true;
+    _lastError = null;
+    _safeNotify();
+
+    try {
+      await _backend.updateIncidentReport(
+        reportId: reportId,
+        issueType: issueType,
+        occupancyLevel: occupancyLevel,
+        description: description.trim(),
+      );
+      return true;
+    } catch (e) {
+      _lastError = _cleanError(e);
+      return false;
+    } finally {
+      _isSubmitting = false;
+      _safeNotify();
+    }
+  }
+
+  Future<bool> deleteIncidentReport(String reportId) async {
+    _lastError = null;
+    try {
+      await _backend.deleteIncidentReport(reportId);
+      return true;
+    } catch (e) {
+      _lastError = _cleanError(e);
+      _safeNotify();
+      return false;
+    }
+  }
+
+  // --- Authorized Prototype GPS Simulator ---
+
+  void startSimulator() {
+    if (_isSimulatorRunning || _isDisposed) return;
+    _isSimulatorRunning = true;
+    _simulatorNotice = null;
+    _safeNotify();
+
+    stepSimulatorOnce();
+    _simulatorTimer = Timer.periodic(
+      const Duration(seconds: 3),
+      (_) => stepSimulatorOnce(),
+    );
+  }
+
+  void stopSimulator() {
+    _simulatorTimer?.cancel();
+    _simulatorTimer = null;
+    if (_isSimulatorRunning) {
+      _isSimulatorRunning = false;
+      _safeNotify();
+    }
+  }
+
+  void dismissSimulatorNotice() {
+    if (_simulatorNotice != null) {
+      _simulatorNotice = null;
+      _safeNotify();
+    }
+  }
+
+  /// Advances simulated buses one step along their routes.
+  Future<void> stepSimulatorOnce() async {
+    if (_isSteppingSimulator || _isDisposed) return;
+    _isSteppingSimulator = true;
+
+    try {
+      final targetBusIds = _liveBuses.map((b) => b.busId).toList();
+      final now = DateTime.now();
+
+      for (final busId in targetBusIds) {
+        if (_isDisposed) return;
+        final busIdx = _liveBuses.indexWhere((b) => b.busId == busId);
+        if (busIdx < 0) continue;
+
+        final currentBus = _liveBuses[busIdx];
+        final route = getRouteById(currentBus.routeId);
+        if (route == null || route.stopsList.length < 2) continue;
+
+        final nextT = ((_simProgress[busId] ?? 0.0) + 0.05) % 1.0;
+        _simProgress[busId] = nextT;
+
+        final pos = CrowdSyncEngine.interpolateAlongPath(
+          getRoadPathForRoute(route),
+          nextT,
+        );
+        final summary = getCrowdSyncForRoute(route.routeId, now: now);
+        final eta = CrowdSyncEngine.estimateArrivalMinutes(
+          busLat: pos.lat,
+          busLng: pos.lng,
+          targetStop: route.stopsList.last,
+          delayAdjustmentMins: summary.estimatedDelayMinutes,
+        );
+
+        final updatedBus = currentBus.copyWith(
+          latitude: pos.lat,
+          longitude: pos.lng,
+          estimatedArrivalMins: eta,
+          occupancyStatus: summary.occupancyStatus,
+          updatedBy: 'authorized_simulator',
+          simulationMode: true,
+          lastUpdated: now,
+        );
+
+        try {
+          await _backend.updateSimulatedBusPosition(updatedBus);
+          if (_isDisposed) return;
+          _simulatorNotice = null;
+        } catch (_) {
+          if (_isDisposed) return;
+          // When connected to Firebase with a standard 'passenger' role, Firestore
+          // Security Rules protect live_buses from direct passenger writes.
+          // Fall back cleanly to local UI simulation preview.
+          final freshIdx = _liveBuses.indexWhere((b) => b.busId == busId);
+          if (freshIdx >= 0) {
+            _liveBuses = List<LiveBus>.from(_liveBuses)..[freshIdx] = updatedBus;
+          }
+          _simulatorNotice =
+              'Demo preview mode — bus movement is simulated locally on your device.';
+          _safeNotify();
+        }
+      }
+    } finally {
+      _isSteppingSimulator = false;
+    }
+  }
+
+  void _cancelStreams() {
+    _routesSub?.cancel();
+    _routesSub = null;
+    _busesSub?.cancel();
+    _busesSub = null;
+    _reportsSub?.cancel();
+    _reportsSub = null;
+  }
+
+  void _startStreams() {
+    _cancelStreams();
+
+    _routesSub = _backend.streamRoutes().listen(
+      (data) {
+        if (_isDisposed) return;
+        _routes = data;
+        _safeNotify();
+        for (final route in data) {
+          if (!_roadRoutingService.hasResolvedPath(route.routeId)) {
+            unawaited(ensureRoadPathLoaded(route));
+          }
+        }
+      },
+      onError: (Object e) {
+        _lastError = _cleanError(e);
+        _safeNotify();
+      },
+    );
+
+    _busesSub = _backend.streamLiveBuses().listen(
+      (data) {
+        if (_isDisposed) return;
+        _liveBuses = data;
+        _safeNotify();
+      },
+      onError: (Object e) {
+        _lastError = _cleanError(e);
+        _safeNotify();
+      },
+    );
+
+    _reportsSub = _backend.streamIncidentReports().listen(
+      (data) {
+        if (_isDisposed) return;
+        _reports = data;
+        _safeNotify();
+      },
+      onError: (Object e) {
+        _lastError = _cleanError(e);
+        _safeNotify();
+      },
+    );
+  }
+
+  void _safeNotify() {
+    if (!_isDisposed) {
+      notifyListeners();
+    }
+  }
+
+  String _cleanError(Object e) {
+    final text = e.toString();
+    return text.startsWith('Exception: ') ? text.substring(11) : text;
+  }
+
+  @override
+  void dispose() {
+    _isDisposed = true;
+    _simulatorTimer?.cancel();
+    _cancelStreams();
+    _roadRoutingService.dispose();
+    super.dispose();
+  }
+}

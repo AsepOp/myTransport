@@ -1,0 +1,363 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model (myTransport — UMT CSM3114)
+// ===============================================================
+//
+// This security rules file assumes the following Cloud Firestore
+// data structures (verified against lib/models/*.dart and
+// lib/services/firebase_backend_service.dart):
+//
+// Collection: users
+// Document ID: {userId} (Firebase Auth UID)
+// Contains PII (email). Strictly owner-readable (`get` only; `list` denied).
+// Fields:
+//   - userId: string (required, 1..128 chars, == userId, immutable)
+//   - fullName: string (required, 2..60 chars, mutable by owner)
+//   - email: string (required, 3..120 chars, valid email format, immutable)
+//   - role: string (required, 'passenger' or 'simulator'; 'passenger' on create, immutable)
+//   - favoriteRoutes: list of strings (required, size <= 20, mutable by owner)
+//   - createdAt: timestamp (required, immutable)
+//
+// Collection: routes
+// Document ID: {routeId} (e.g., 'route_t01')
+// Fields:
+//   - routeId: string (required, 1..64 chars, == routeId, immutable)
+//   - routeNumber: string (required, 1..20 chars)
+//   - originName: string (required, 1..100 chars)
+//   - destinationName: string (required, 1..100 chars)
+//   - stopsList: list of stop maps (required, size 1..50; each stop has
+//     name, latitude, longitude, offsetMinutes)
+//   - scheduledDepartures: list of strings (required, size 1..100)
+//
+// Collection: live_buses
+// Document ID: {busId} (e.g., 'bus_t01')
+// Fields:
+//   - busId: string (required, 1..64 chars, == busId, immutable)
+//   - routeId: string (required, 1..64 chars)
+//   - latitude: number (required, -90..90)
+//   - longitude: number (required, -180..180)
+//   - estimatedArrivalMins: int (required, 0..240)
+//   - occupancyStatus: string (required, in ['Low', 'Moderate', 'Full', 'Unknown / Unverified'])
+//   - updatedBy: string (required, 1..64 chars)
+//   - simulationMode: bool (required)
+//   - lastUpdated: timestamp (required)
+//
+// Collection: incident_reports
+// Document ID: {reportId} (auto-generated Firestore ID)
+// Fields:
+//   - reportId: string (required, 1..64 chars, == reportId, immutable)
+//   - userId: string (required, 1..128 chars, == auth.uid on create, immutable)
+//   - reporterName: string (required, 1..60 chars, immutable)
+//   - busId: string (required, 1..64 chars, immutable)
+//   - routeId: string (required, 1..64 chars, immutable)
+//   - issueType: string (required, in ['Delay', 'Crowd', 'Breakdown'], mutable by owner)
+//   - occupancyLevel: string (required, in ['Low', 'Moderate', 'Full'], mutable by owner)
+//   - description: string (required, 8..300 chars, mutable by owner)
+//   - timestamp: timestamp (required, mutable by owner)
+//   - expiresAt: timestamp (required, > timestamp and <= timestamp + 2h on create, immutable)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the caller is authenticated via Firebase Auth.
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated caller matches the target userId path parameter.
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Check if the authenticated caller owns the existing document via its userId field.
+    function isDocOwner() {
+      return isAuthenticated() && request.auth.uid == resource.data.userId;
+    }
+
+    // Verify userId matches the authenticated caller on create.
+    function uidUnchanged() {
+      return ('userId' in request.resource.data) &&
+        request.resource.data.userId == request.auth.uid;
+    }
+
+    // Ensure userId is not modified on update.
+    function uidNotModified() {
+      return ('userId' in request.resource.data) &&
+        request.resource.data.userId == resource.data.userId;
+    }
+
+    // Check if the authenticated caller is an authorized simulator account.
+    // Supports either a trusted custom claim (`role == 'simulator'`) or an
+    // operator-provisioned `users/{uid}` document with `role == 'simulator'`.
+    // Regular users cannot self-assign or escalate `role` (enforced on /users).
+    function isSimulator() {
+      return isAuthenticated() && (
+        ('role' in request.auth.token && request.auth.token.role == 'simulator') ||
+        (
+          exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'simulator'
+        )
+      );
+    }
+
+    // Validate that the incoming document contains all required fields.
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate that the incoming document contains ONLY allowed fields (prevents schema pollution).
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate that immutable fields are not modified on update.
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate non-empty bounded string length on a field of `data`.
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // Validate basic email format.
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() >= 3 &&
+        email.size() <= 120 &&
+        email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    // Validate favoriteRoutes list bounds and boundary element types/lengths.
+    function isValidFavoriteRoutes(favs) {
+      return favs is list &&
+        favs.size() <= 20 &&
+        (
+          favs.size() == 0 ||
+          (
+            isBoundedString(favs[0], 1, 64) &&
+            isBoundedString(favs[favs.size() - 1], 1, 64)
+          )
+        );
+    }
+
+    // Validate a single BusStop map structure.
+    function isValidBusStop(stop) {
+      return stop is map &&
+        stop.keys().hasOnly(['name', 'latitude', 'longitude', 'offsetMinutes']) &&
+        stop.keys().hasAll(['name', 'latitude', 'longitude', 'offsetMinutes']) &&
+        isBoundedString(stop.name, 1, 100) &&
+        stop.latitude is number && stop.latitude >= -90 && stop.latitude <= 90 &&
+        stop.longitude is number && stop.longitude >= -180 && stop.longitude <= 180 &&
+        stop.offsetMinutes is int && stop.offsetMinutes >= 0 && stop.offsetMinutes <= 1440;
+    }
+
+    // ===============================================================
+    // Domain Validators (Called in BOTH create and update rules)
+    // ===============================================================
+
+    function isValidUser(data, userId) {
+      let allowedFields = ['userId', 'fullName', 'email', 'role', 'favoriteRoutes', 'createdAt'];
+      return hasOnlyAllowedFields(allowedFields) &&
+        hasRequiredFields(allowedFields) &&
+        isBoundedString(data.userId, 1, 128) &&
+        data.userId == userId &&
+        isBoundedString(data.fullName, 2, 60) &&
+        isValidEmail(data.email) &&
+        data.role is string &&
+        data.role in ['passenger', 'simulator'] &&
+        isValidFavoriteRoutes(data.favoriteRoutes) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidRoute(data, routeId) {
+      let allowedFields = [
+        'routeId',
+        'routeNumber',
+        'originName',
+        'destinationName',
+        'stopsList',
+        'scheduledDepartures'
+      ];
+      return hasOnlyAllowedFields(allowedFields) &&
+        hasRequiredFields(allowedFields) &&
+        isBoundedString(data.routeId, 1, 64) &&
+        data.routeId == routeId &&
+        isBoundedString(data.routeNumber, 1, 20) &&
+        isBoundedString(data.originName, 1, 100) &&
+        isBoundedString(data.destinationName, 1, 100) &&
+        data.stopsList is list &&
+        data.stopsList.size() >= 1 &&
+        data.stopsList.size() <= 50 &&
+        isValidBusStop(data.stopsList[0]) &&
+        isValidBusStop(data.stopsList[data.stopsList.size() - 1]) &&
+        data.scheduledDepartures is list &&
+        data.scheduledDepartures.size() >= 1 &&
+        data.scheduledDepartures.size() <= 100 &&
+        isBoundedString(data.scheduledDepartures[0], 1, 16) &&
+        isBoundedString(data.scheduledDepartures[data.scheduledDepartures.size() - 1], 1, 16);
+    }
+
+    function isValidLiveBus(data, busId) {
+      let allowedFields = [
+        'busId',
+        'routeId',
+        'latitude',
+        'longitude',
+        'estimatedArrivalMins',
+        'occupancyStatus',
+        'updatedBy',
+        'simulationMode',
+        'lastUpdated'
+      ];
+      return hasOnlyAllowedFields(allowedFields) &&
+        hasRequiredFields(allowedFields) &&
+        isBoundedString(data.busId, 1, 64) &&
+        data.busId == busId &&
+        isBoundedString(data.routeId, 1, 64) &&
+        data.latitude is number &&
+        data.latitude >= -90 &&
+        data.latitude <= 90 &&
+        data.longitude is number &&
+        data.longitude >= -180 &&
+        data.longitude <= 180 &&
+        data.estimatedArrivalMins is int &&
+        data.estimatedArrivalMins >= 0 &&
+        data.estimatedArrivalMins <= 240 &&
+        data.occupancyStatus is string &&
+        data.occupancyStatus in ['Low', 'Moderate', 'Full', 'Unknown / Unverified'] &&
+        isBoundedString(data.updatedBy, 1, 64) &&
+        data.simulationMode is bool &&
+        data.lastUpdated is timestamp;
+    }
+
+    function isValidIncidentReport(data, reportId) {
+      let allowedFields = [
+        'reportId',
+        'userId',
+        'reporterName',
+        'busId',
+        'routeId',
+        'issueType',
+        'occupancyLevel',
+        'description',
+        'timestamp',
+        'expiresAt'
+      ];
+      return hasOnlyAllowedFields(allowedFields) &&
+        hasRequiredFields(allowedFields) &&
+        isBoundedString(data.reportId, 1, 64) &&
+        data.reportId == reportId &&
+        isBoundedString(data.userId, 1, 128) &&
+        isBoundedString(data.reporterName, 1, 60) &&
+        isBoundedString(data.busId, 1, 64) &&
+        isBoundedString(data.routeId, 1, 64) &&
+        data.issueType is string &&
+        data.issueType in ['Delay', 'Crowd', 'Breakdown'] &&
+        data.occupancyLevel is string &&
+        data.occupancyLevel in ['Low', 'Moderate', 'Full'] &&
+        isBoundedString(data.description, 8, 300) &&
+        data.timestamp is timestamp &&
+        data.expiresAt is timestamp;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. User Profiles (PII-protected; owner-only `get`, no `list`, no self-escalation)
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+        uidUnchanged() &&
+        isValidUser(request.resource.data, userId) &&
+        request.resource.data.role == 'passenger';
+
+      allow update: if isOwner(userId) &&
+        uidNotModified() &&
+        isValidUser(request.resource.data, userId) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fullName', 'favoriteRoutes']) &&
+        areImmutableFieldsUnchanged(['userId', 'email', 'role', 'createdAt']) &&
+        request.resource.data.email == resource.data.email &&
+        request.resource.data.role == resource.data.role &&
+        request.resource.data.createdAt == resource.data.createdAt;
+
+      allow delete: if false;
+    }
+
+    // 2. Transit Routes (authenticated read; authorized simulator write)
+    match /routes/{routeId} {
+      allow read: if isAuthenticated();
+
+      allow create: if isSimulator() &&
+        isValidRoute(request.resource.data, routeId);
+
+      allow update: if isSimulator() &&
+        isValidRoute(request.resource.data, routeId) &&
+        request.resource.data.routeId == resource.data.routeId;
+
+      allow delete: if isSimulator();
+    }
+
+    // 3. Live Simulated Buses (authenticated read; simulator-only create/update; enforces T10)
+    match /live_buses/{busId} {
+      allow read: if isAuthenticated();
+
+      allow create: if isSimulator() &&
+        isValidLiveBus(request.resource.data, busId);
+
+      allow update: if isSimulator() &&
+        isValidLiveBus(request.resource.data, busId) &&
+        request.resource.data.busId == resource.data.busId;
+
+      allow delete: if false;
+    }
+
+    // 4. Crowdsourced Incident Reports (authenticated read; owner-scoped CRUD)
+    match /incident_reports/{reportId} {
+      allow read: if isAuthenticated();
+
+      allow create: if isAuthenticated() &&
+        uidUnchanged() &&
+        isValidIncidentReport(request.resource.data, reportId) &&
+        request.resource.data.expiresAt > request.resource.data.timestamp &&
+        request.resource.data.expiresAt <= request.resource.data.timestamp + duration.value(2, 'h');
+
+      allow update: if isDocOwner() &&
+        uidNotModified() &&
+        isValidIncidentReport(request.resource.data, reportId) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'issueType',
+          'occupancyLevel',
+          'description',
+          'timestamp'
+        ]) &&
+        areImmutableFieldsUnchanged([
+          'reportId',
+          'userId',
+          'reporterName',
+          'busId',
+          'routeId',
+          'expiresAt'
+        ]);
+
+      allow delete: if isDocOwner();
+    }
+
+    // ===============================================================
+    // Default Deny (all unmatched paths)
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

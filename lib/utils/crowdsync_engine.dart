@@ -1,0 +1,178 @@
+import 'dart:math' as math;
+
+import '../config/app_config.dart';
+import '../models/bus_route.dart';
+import '../models/crowdsync_summary.dart';
+import '../models/incident_report.dart';
+
+/// Pure logic engine for CrowdSync occupancy consensus, rule-based delay alerts,
+/// and route distance / ETA calculations.
+class CrowdSyncEngine {
+  CrowdSyncEngine._();
+
+  /// Evaluates all valid (non-expired, within-window) reports for [routeId].
+  ///
+  /// - Uses strict majority vote among `Low`, `Moderate`, and `Full`.
+  /// - Returns `Unknown / Unverified` when reports are missing, expired, or tied.
+  /// - Triggers a rule-based delay alert when at least [delayThreshold] recent
+  ///   reports on the route have `issueType == 'Delay'`.
+  static CrowdSyncSummary evaluate({
+    required String routeId,
+    required List<IncidentReport> allReports,
+    DateTime? now,
+    int windowMinutes = AppConfig.crowdSyncWindowMinutes,
+    int delayThreshold = AppConfig.delayAlertThreshold,
+  }) {
+    final referenceTime = now ?? DateTime.now();
+    final cutoff = referenceTime.subtract(Duration(minutes: windowMinutes));
+
+    final validReports = allReports.where((report) {
+      if (report.routeId != routeId) return false;
+      if (report.isExpiredAt(referenceTime)) return false;
+      return !report.timestamp.isBefore(cutoff);
+    }).toList()
+      ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+
+    if (validReports.isEmpty) {
+      return const CrowdSyncSummary(
+        occupancyStatus: OccupancyLevels.unknown,
+        winningVotes: 0,
+        totalValidReports: 0,
+        latestReportTime: null,
+        recentDelayReports: 0,
+        hasDelayAlert: false,
+        estimatedDelayMinutes: 0,
+      );
+    }
+
+    final counts = <String, int>{
+      OccupancyLevels.low: 0,
+      OccupancyLevels.moderate: 0,
+      OccupancyLevels.full: 0,
+    };
+
+    var delayReports = 0;
+    for (final report in validReports) {
+      if (counts.containsKey(report.occupancyLevel)) {
+        counts[report.occupancyLevel] = counts[report.occupancyLevel]! + 1;
+      }
+      if (report.issueType == IssueTypes.delay) {
+        delayReports++;
+      }
+    }
+
+    final sortedVotes = counts.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+
+    final top = sortedVotes[0];
+    final runnerUp = sortedVotes[1];
+
+    final bool hasClearWinner = top.value > 0 && top.value > runnerUp.value;
+    final String status =
+        hasClearWinner ? top.key : OccupancyLevels.unknown;
+    final int winningVotes = hasClearWinner ? top.value : 0;
+
+    final bool hasDelayAlert = delayReports >= delayThreshold;
+    final int delayMins = hasDelayAlert
+        ? AppConfig.estimatedDelayAdjustmentMins +
+            math.max(0, delayReports - delayThreshold) * 2
+        : 0;
+
+    return CrowdSyncSummary(
+      occupancyStatus: status,
+      winningVotes: winningVotes,
+      totalValidReports: validReports.length,
+      latestReportTime: validReports.first.timestamp,
+      recentDelayReports: delayReports,
+      hasDelayAlert: hasDelayAlert,
+      estimatedDelayMinutes: delayMins,
+    );
+  }
+
+  /// Haversine distance in kilometers between two lat/lng coordinates.
+  static double distanceKm(
+    double lat1,
+    double lng1,
+    double lat2,
+    double lng2,
+  ) {
+    const double earthRadiusKm = 6371.0;
+    final dLat = _degToRad(lat2 - lat1);
+    final dLng = _degToRad(lng2 - lng1);
+    final a = math.sin(dLat / 2) * math.sin(dLat / 2) +
+        math.cos(_degToRad(lat1)) *
+            math.cos(_degToRad(lat2)) *
+            math.sin(dLng / 2) *
+            math.sin(dLng / 2);
+    final c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
+    return earthRadiusKm * c;
+  }
+
+  /// Approximates travel ETA (minutes) assuming average urban bus speed (~26 km/h).
+  static int estimateArrivalMinutes({
+    required double busLat,
+    required double busLng,
+    required BusStop targetStop,
+    int delayAdjustmentMins = 0,
+  }) {
+    final km = distanceKm(busLat, busLng, targetStop.latitude, targetStop.longitude);
+    const averageBusSpeedKmH = 26.0;
+    final baseMins = math.max(1, ((km / averageBusSpeedKmH) * 60).round());
+    return baseMins + delayAdjustmentMins;
+  }
+
+  /// Interpolates a position along [stops] for progress `t` in `[0.0, 1.0]`.
+  static ({double lat, double lng}) interpolateAlongStops(
+    List<BusStop> stops,
+    double t,
+  ) {
+    return interpolateAlongPath(
+      [for (final s in stops) (s.latitude, s.longitude)],
+      t,
+    );
+  }
+
+  /// Distance-weighted interpolation along a detailed road polyline so the
+  /// simulated bus moves smoothly along real streets and bridges.
+  static ({double lat, double lng}) interpolateAlongPath(
+    List<(double lat, double lng)> path,
+    double t,
+  ) {
+    if (path.isEmpty) return (lat: 5.4058, lng: 103.0890);
+    if (path.length == 1) return (lat: path.first.$1, lng: path.first.$2);
+
+    final clamped = t.clamp(0.0, 1.0);
+    final cumulative = <double>[0.0];
+    var total = 0.0;
+    for (var i = 0; i < path.length - 1; i++) {
+      total += distanceKm(
+        path[i].$1,
+        path[i].$2,
+        path[i + 1].$1,
+        path[i + 1].$2,
+      );
+      cumulative.add(total);
+    }
+
+    if (total <= 0) return (lat: path.first.$1, lng: path.first.$2);
+
+    final targetDist = clamped * total;
+    for (var i = 0; i < cumulative.length - 1; i++) {
+      if (targetDist <= cumulative[i + 1]) {
+        final segLen = cumulative[i + 1] - cumulative[i];
+        final localT =
+            segLen > 0 ? (targetDist - cumulative[i]) / segLen : 0.0;
+        final start = path[i];
+        final end = path[i + 1];
+        return (
+          lat: start.$1 + (end.$1 - start.$1) * localT,
+          lng: start.$2 + (end.$2 - start.$2) * localT,
+        );
+      }
+    }
+
+    return (lat: path.last.$1, lng: path.last.$2);
+  }
+
+  static double _degToRad(double deg) => deg * (math.pi / 180.0);
+}

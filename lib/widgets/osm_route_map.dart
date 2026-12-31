@@ -26,7 +26,8 @@ class OsmRouteMap extends StatefulWidget {
   /// Optional live user GPS location shown as a blue "You are here" dot.
   final (double lat, double lng)? userLocation;
   final bool isLiveUserGps;
-  final Future<void> Function()? onLocateUser;
+  final Future<({double lat, double lng, bool isLiveGps})> Function()?
+      onLocateUser;
 
   /// Removes outer border radius and chrome padding for edge-to-edge layouts.
   final bool fullBleed;
@@ -78,22 +79,29 @@ class _OsmRouteMapState extends State<OsmRouteMap> {
   }
 
   Future<void> _centerMap() async {
+    double? lat = widget.userLocation?.$1;
+    double? lng = widget.userLocation?.$2;
+    bool isLive = widget.isLiveUserGps;
+
     if (widget.onLocateUser != null) {
-      await widget.onLocateUser!();
+      final fresh = await widget.onLocateUser!();
+      lat = fresh.lat;
+      lng = fresh.lng;
+      isLive = fresh.isLiveGps;
     }
     if (!mounted) return;
 
-    if (widget.userLocation != null) {
+    if (lat != null && lng != null) {
       _mapController.move(
-        osm.LatLng(widget.userLocation!.$1, widget.userLocation!.$2),
-        widget.isLiveUserGps ? 14.5 : 13.6,
+        osm.LatLng(lat, lng),
+        isLive ? 14.8 : 13.8,
       );
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           duration: const Duration(seconds: 2),
           content: Text(
-            widget.isLiveUserGps
-                ? 'Centered on your live GPS location.'
+            isLive
+                ? 'Centered on your live GPS (${lat.toStringAsFixed(4)}, ${lng.toStringAsFixed(4)}).'
                 : 'GPS unavailable — centered on UMT Campus.',
           ),
         ),
@@ -355,38 +363,41 @@ class _OsmRouteMapState extends State<OsmRouteMap> {
       }
     }
 
-    // Blue "You are here" live GPS marker (Apple / Google Maps style)
+    // Dedicated top-layer blue "You are here" live GPS marker so stop labels
+    // or bus pills can never cover the user's position.
+    final userMarkers = <Marker>[];
     if (widget.userLocation != null) {
       final loc = widget.userLocation!;
-      markers.add(
+      userMarkers.add(
         Marker(
           point: osm.LatLng(loc.$1, loc.$2),
           width: 44,
           height: 44,
+          alignment: Alignment.center,
           child: Tooltip(
             message: widget.isLiveUserGps
                 ? 'Your live GPS location'
                 : 'UMT Campus (tap crosshair to enable live GPS)',
             child: Center(
               child: Container(
-                width: 36,
-                height: 36,
+                width: 38,
+                height: 38,
                 decoration: BoxDecoration(
-                  color: const Color(0xFF3B82F6).withValues(alpha: 0.24),
+                  color: const Color(0xFF3B82F6).withValues(alpha: 0.28),
                   shape: BoxShape.circle,
                 ),
                 alignment: Alignment.center,
                 child: Container(
-                  width: 16,
-                  height: 16,
+                  width: 17,
+                  height: 17,
                   decoration: BoxDecoration(
                     color: const Color(0xFF2563EB),
                     shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white, width: 2.5),
+                    border: Border.all(color: Colors.white, width: 2.8),
                     boxShadow: [
                       BoxShadow(
-                        color: const Color(0xFF2563EB).withValues(alpha: 0.55),
-                        blurRadius: 8,
+                        color: const Color(0xFF2563EB).withValues(alpha: 0.65),
+                        blurRadius: 10,
                       ),
                     ],
                   ),
@@ -416,6 +427,7 @@ class _OsmRouteMapState extends State<OsmRouteMap> {
             ),
             if (polylines.isNotEmpty) PolylineLayer(polylines: polylines),
             if (markers.isNotEmpty) MarkerLayer(markers: markers),
+            if (userMarkers.isNotEmpty) MarkerLayer(markers: userMarkers),
           ],
         ),
 

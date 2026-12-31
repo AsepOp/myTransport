@@ -242,13 +242,19 @@ class TransitProvider extends ChangeNotifier {
     _safeNotify();
   }
 
-  Future<void> refreshUserLocation() async {
+  Future<({double lat, double lng, bool isLiveGps})> refreshUserLocation() async {
     final loc = await _locationService.getCurrentOrDefault();
-    if (_isDisposed) return;
-    _userLat = loc.lat;
-    _userLng = loc.lng;
-    _isLiveUserGps = loc.isLiveGps;
-    _safeNotify();
+    if (_isDisposed) {
+      return (lat: _userLat, lng: _userLng, isLiveGps: _isLiveUserGps);
+    }
+    // Preserve an existing real GPS fix if a subsequent indoor refresh times out.
+    if (loc.isLiveGps || !_isLiveUserGps) {
+      _userLat = loc.lat;
+      _userLng = loc.lng;
+      _isLiveUserGps = loc.isLiveGps;
+      _safeNotify();
+    }
+    return (lat: _userLat, lng: _userLng, isLiveGps: _isLiveUserGps);
   }
 
   /// Starts (or restarts) real-time backend streams after authentication.

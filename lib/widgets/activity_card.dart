@@ -15,6 +15,7 @@ class ActivityCard extends StatefulWidget {
   final String description;
   final List<String> highlightedKeywords;
   final List<ImageProvider> thumbnails;
+  final Widget? leading;
   final Widget? trailing;
   final VoidCallback? onTap;
 
@@ -32,6 +33,7 @@ class ActivityCard extends StatefulWidget {
       'on time',
     ],
     this.thumbnails = const [],
+    this.leading,
     this.trailing,
     this.onTap,
   });
@@ -147,27 +149,28 @@ class _ActivityCardState extends State<ActivityCard> {
                 ),
                 const SizedBox(height: 12),
 
-                // Avatar (40x40 rounded-square radius 10) + description
+                // Avatar (40x40 rounded-square radius 10) or custom leading + description
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: avatarBg,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        initial,
-                        style: GoogleFonts.inter(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: bodyColor,
+                    widget.leading ??
+                        Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: avatarBg,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
+                            initial,
+                            style: GoogleFonts.inter(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: bodyColor,
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(

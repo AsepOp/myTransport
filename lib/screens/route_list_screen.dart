@@ -4,7 +4,7 @@ import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/transit_provider.dart';
 import '../theme/app_theme.dart';
-import '../widgets/occupancy_badge.dart';
+import '../widgets/activity_card.dart';
 import '../widgets/route_badge.dart';
 import 'live_tracker_screen.dart';
 
@@ -118,110 +118,69 @@ class _RouteListScreenState extends State<RouteListScreen> {
                     ),
                   ),
                 )
-              : Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 104),
-                  child: Material(
-                    color: colorScheme.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(20),
-                    clipBehavior: Clip.antiAlias,
-                    child: ListView.separated(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      itemCount: routes.length,
-                      separatorBuilder: (_, _) => Divider(
-                        height: 1,
-                        indent: 72,
-                        color: colorScheme.outlineVariant,
-                      ),
-                      itemBuilder: (context, index) {
-                        final route = routes[index];
-                        final isFav = auth.isFavoriteRoute(route.routeId);
-                        final summary =
-                            transit.getCrowdSyncForRoute(route.routeId);
-                        final eta =
-                            transit.getEstimatedEtaMinutes(route: route);
+              : ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 112),
+                  itemCount: routes.length,
+                  itemBuilder: (context, index) {
+                    final route = routes[index];
+                    final isFav = auth.isFavoriteRoute(route.routeId);
+                    final summary =
+                        transit.getCrowdSyncForRoute(route.routeId);
+                    final eta = transit.getEstimatedEtaMinutes(route: route);
+                    final stopNames = route.stopsList
+                        .map((s) => s.name)
+                        .join(' • ');
 
-                        return ListTile(
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 10,
-                          ),
-                          leading: RouteBadge(
-                            routeNumber: route.routeNumber,
-                            large: true,
-                          ),
-                          title: Text(
-                            '${route.originName} → ${route.destinationName}',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 15,
-                            ),
-                          ),
-                          subtitle: Padding(
-                            padding: const EdgeInsets.only(top: 6),
-                            child: Wrap(
-                              spacing: 8,
-                              runSpacing: 6,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Text(
-                                  '~$eta min • ${route.stopsList.length} stops',
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .bodySmall
-                                      ?.copyWith(
-                                        color: colorScheme.onSurfaceVariant,
-                                        fontFeatures: const [
-                                          FontFeature.tabularFigures(),
-                                        ],
-                                      ),
-                                ),
-                                OccupancyBadge(
-                                  status: summary.occupancyStatus,
-                                  customLabel: summary.voteBadgeText,
-                                  compact: true,
-                                ),
-                              ],
-                            ),
-                          ),
-                          trailing: IconButton(
-                            tooltip: isFav
-                                ? 'Remove from favorites'
-                                : 'Add to favorites',
-                            icon: Icon(
-                              isFav
-                                  ? Icons.star_rounded
-                                  : Icons.star_outline_rounded,
-                              color: isFav
-                                  ? AppTheme.warnAmber
-                                  : colorScheme.onSurfaceVariant,
-                            ),
-                            onPressed: () async {
-                              await auth.toggleFavoriteRoute(route.routeId);
-                              if (!context.mounted) return;
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  duration: const Duration(seconds: 2),
-                                  content: Text(
-                                    isFav
-                                        ? 'Removed ${route.routeNumber} from Favorites.'
-                                        : 'Saved ${route.routeNumber} to Favorites.',
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                          onTap: () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) =>
-                                    LiveTrackerScreen(routeId: route.routeId),
+                    return ActivityCard(
+                      timestamp:
+                          '~$eta min • ${route.stopsList.length} stops',
+                      idTag: '#${route.routeNumber}',
+                      authorName:
+                          '${route.originName} → ${route.destinationName}',
+                      description:
+                          'Capacity: ${summary.voteBadgeText} — $stopNames',
+                      leading: RouteBadge(
+                        routeNumber: route.routeNumber,
+                        large: true,
+                      ),
+                      trailing: IconButton(
+                        tooltip: isFav
+                            ? 'Remove from favorites'
+                            : 'Add to favorites',
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(
+                          isFav
+                              ? Icons.star_rounded
+                              : Icons.star_outline_rounded,
+                          color: isFav
+                              ? AppTheme.warnAmber
+                              : colorScheme.onSurfaceVariant,
+                        ),
+                        onPressed: () async {
+                          await auth.toggleFavoriteRoute(route.routeId);
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              duration: const Duration(seconds: 2),
+                              content: Text(
+                                isFav
+                                    ? 'Removed ${route.routeNumber} from Favorites.'
+                                    : 'Saved ${route.routeNumber} to Favorites.',
                               ),
-                            );
-                          },
+                            ),
+                          );
+                        },
+                      ),
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                LiveTrackerScreen(routeId: route.routeId),
+                          ),
                         );
                       },
-                    ),
-                  ),
+                    );
+                  },
                 ),
         ),
       ],

@@ -92,6 +92,8 @@ class TransitProvider extends ChangeNotifier {
   bool get isSimulatorRunning => _isSimulatorRunning;
   String? get simulatorNotice => _simulatorNotice;
   bool get isLiveUserGps => _isLiveUserGps;
+  double get userLat => _userLat;
+  double get userLng => _userLng;
   bool get isFirebaseConnected => _backend.isFirebaseConnected;
 
   List<BusRoute> get filteredRoutes {

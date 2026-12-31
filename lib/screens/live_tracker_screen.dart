@@ -76,7 +76,14 @@ class _LiveTrackerScreenState extends State<LiveTrackerScreen> {
           // 1. Full-bleed Map (Google Maps SDK dark-styled OR CartoDB Dark OSM)
           Positioned.fill(
             child: useGoogle
-                ? _buildGoogleMap(route, roadPath, liveBus, routeColor, isDark)
+                ? _buildGoogleMap(
+                    route,
+                    roadPath,
+                    liveBus,
+                    routeColor,
+                    isDark,
+                    transit.isLiveUserGps,
+                  )
                 : OsmRouteMap(
                     route: route,
                     roadPath: roadPath,
@@ -85,6 +92,9 @@ class _LiveTrackerScreenState extends State<LiveTrackerScreen> {
                     onStopSelected: (idx) {
                       setState(() => _selectedStopIndex = idx);
                     },
+                    userLocation: (transit.userLat, transit.userLng),
+                    isLiveUserGps: transit.isLiveUserGps,
+                    onLocateUser: transit.refreshUserLocation,
                     fullBleed: true,
                     showHud: false,
                     controlsBottomPadding: (screenH * 0.44).clamp(240.0, 400.0),
@@ -499,6 +509,7 @@ class _LiveTrackerScreenState extends State<LiveTrackerScreen> {
     LiveBus? liveBus,
     Color routeColor,
     bool isDark,
+    bool showMyLocation,
   ) {
     final stops = route.stopsList;
     final initialTarget = liveBus != null
@@ -556,6 +567,7 @@ class _LiveTrackerScreenState extends State<LiveTrackerScreen> {
       ),
       markers: markers,
       polylines: polylines,
+      myLocationEnabled: showMyLocation,
       myLocationButtonEnabled: false,
       zoomControlsEnabled: false,
     );

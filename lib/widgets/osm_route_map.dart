@@ -23,6 +23,11 @@ class OsmRouteMap extends StatefulWidget {
   final List<LiveBus>? overviewBuses;
   final ValueChanged<BusRoute>? onBusRouteTapped;
 
+  /// Optional live user GPS location shown as a blue "You are here" dot.
+  final (double lat, double lng)? userLocation;
+  final bool isLiveUserGps;
+  final VoidCallback? onLocateUser;
+
   /// Removes outer border radius and chrome padding for edge-to-edge layouts.
   final bool fullBleed;
   final double controlsBottomPadding;
@@ -39,6 +44,9 @@ class OsmRouteMap extends StatefulWidget {
     this.overviewPaths,
     this.overviewBuses,
     this.onBusRouteTapped,
+    this.userLocation,
+    this.isLiveUserGps = false,
+    this.onLocateUser,
     this.fullBleed = false,
     this.controlsBottomPadding = 28,
     this.showHud = true,
@@ -70,6 +78,14 @@ class _OsmRouteMapState extends State<OsmRouteMap> {
   }
 
   void _centerMap() {
+    widget.onLocateUser?.call();
+    if (widget.userLocation != null && widget.isLiveUserGps) {
+      _mapController.move(
+        osm.LatLng(widget.userLocation!.$1, widget.userLocation!.$2),
+        14.2,
+      );
+      return;
+    }
     _mapController.move(_initialCenter, _isOverview ? 12.1 : 13.4);
   }
 
@@ -323,6 +339,49 @@ class _OsmRouteMapState extends State<OsmRouteMap> {
           ),
         );
       }
+    }
+
+    // Blue "You are here" live GPS marker (Apple / Google Maps style)
+    if (widget.userLocation != null) {
+      final loc = widget.userLocation!;
+      markers.add(
+        Marker(
+          point: osm.LatLng(loc.$1, loc.$2),
+          width: 44,
+          height: 44,
+          child: Tooltip(
+            message: widget.isLiveUserGps
+                ? 'Your live GPS location'
+                : 'UMT Campus (tap crosshair to enable live GPS)',
+            child: Center(
+              child: Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF3B82F6).withValues(alpha: 0.24),
+                  shape: BoxShape.circle,
+                ),
+                alignment: Alignment.center,
+                child: Container(
+                  width: 16,
+                  height: 16,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF2563EB),
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 2.5),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF2563EB).withValues(alpha: 0.55),
+                        blurRadius: 8,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
     }
 
     final mapStack = Stack(

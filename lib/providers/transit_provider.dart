@@ -61,6 +61,7 @@ class TransitProvider extends ChangeNotifier {
     'bus_t03': 0.50,
     'bus_t04': 0.42,
   };
+  final Map<String, DateTime> _lastSubmittedAt = {};
 
   StreamSubscription<List<BusRoute>>? _routesSub;
   StreamSubscription<List<LiveBus>>? _busesSub;
@@ -262,6 +263,7 @@ class TransitProvider extends ChangeNotifier {
     _searchQuery = '';
     _simulatorNotice = null;
     _lastError = null;
+    _lastSubmittedAt.clear();
     _reports = [];
     _routes = List<BusRoute>.from(SeedData.routes);
     _liveBuses = SeedData.initialLiveBuses(DateTime.now());
@@ -270,6 +272,64 @@ class TransitProvider extends ChangeNotifier {
 
   Future<void> seedCloudDataIfNeeded() async {
     await _backend.seedInitialDataIfEmpty();
+  }
+
+  // --- Anti-Spoofing Helpers (Cooldown + GPS Proximity) ---
+
+  /// Returns remaining cooldown seconds before [userId] can submit another new
+  /// report for [routeId], or `0` if allowed now.
+  int remainingCooldownSeconds({
+    required String userId,
+    required String routeId,
+    DateTime? now,
+  }) {
+    final reference = now ?? DateTime.now();
+    const cooldownSecs = AppConfig.reportCooldownMinutes * 60;
+    var maxRemaining = 0;
+
+    final localLast = _lastSubmittedAt['$userId|$routeId'];
+    if (localLast != null) {
+      final remaining =
+          cooldownSecs - reference.difference(localLast).inSeconds;
+      if (remaining > maxRemaining) {
+        maxRemaining = remaining;
+      }
+    }
+
+    for (final r in _reports) {
+      if (r.userId == userId &&
+          r.routeId == routeId &&
+          !r.isExpiredAt(reference)) {
+        final elapsed = reference.difference(r.timestamp).inSeconds;
+        final remaining = cooldownSecs - elapsed;
+        if (remaining > maxRemaining) {
+          maxRemaining = remaining;
+        }
+      }
+    }
+    return maxRemaining;
+  }
+
+  /// Shortest distance (km) from the user's current coordinates to [route] or its live bus.
+  double getUserDistanceToRouteKm(BusRoute route) {
+    return CrowdSyncEngine.distanceToRouteKm(
+      lat: _userLat,
+      lng: _userLng,
+      route: route,
+      liveBus: getLiveBusForRoute(route.routeId),
+    );
+  }
+
+  /// Returns `true` if the user is within [AppConfig.proximityRadiusKm] of [route],
+  /// or if live device GPS is unavailable (prototype fallback mode).
+  bool isUserWithinRouteProximity(BusRoute route) {
+    if (!_isLiveUserGps) return true;
+    return CrowdSyncEngine.isWithinRouteProximity(
+      lat: _userLat,
+      lng: _userLng,
+      route: route,
+      liveBus: getLiveBusForRoute(route.routeId),
+    );
   }
 
   // --- Incident Report CRUD ---
@@ -282,13 +342,38 @@ class TransitProvider extends ChangeNotifier {
     required String occupancyLevel,
     required String description,
   }) async {
+    final now = DateTime.now();
+
+    // 1. Anti-spam cooldown guard per user per route
+    final waitSecs = remainingCooldownSeconds(
+      userId: userId,
+      routeId: routeId,
+      now: now,
+    );
+    if (waitSecs > 0) {
+      final waitMins = (waitSecs / 60).ceil();
+      _lastError =
+          'Please wait ~$waitMins min before submitting another report on this route (you can edit your existing report below).';
+      _safeNotify();
+      return false;
+    }
+
+    // 2. GPS proximity guard when live phone GPS is active
+    final route = getRouteById(routeId);
+    if (route != null && !isUserWithinRouteProximity(route)) {
+      final dist = getUserDistanceToRouteKm(route).toStringAsFixed(1);
+      _lastError =
+          'Location check: you are $dist km from Route ${route.routeNumber}. Move within ${AppConfig.proximityRadiusKm.toStringAsFixed(1)} km of the route to submit a live report.';
+      _safeNotify();
+      return false;
+    }
+
     _isSubmitting = true;
     _lastError = null;
     _safeNotify();
 
     try {
       final bus = getLiveBusForRoute(routeId);
-      final now = DateTime.now();
       final report = IncidentReport(
         reportId: '',
         userId: userId,
@@ -303,6 +388,7 @@ class TransitProvider extends ChangeNotifier {
             now.add(const Duration(minutes: AppConfig.reportExpiryMinutes)),
       );
       await _backend.createIncidentReport(report);
+      _lastSubmittedAt['$userId|$routeId'] = now;
       return true;
     } catch (e) {
       _lastError = _cleanError(e);

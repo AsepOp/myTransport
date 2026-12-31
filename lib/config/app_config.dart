@@ -26,4 +26,12 @@ class AppConfig {
 
   /// Default duration (in minutes) before a newly submitted report expires.
   static const int reportExpiryMinutes = 30;
+
+  /// Minimum cooldown (in minutes) before the same user can submit another
+  /// new report on the same route (they can still edit their existing report).
+  static const int reportCooldownMinutes = 3;
+
+  /// Maximum distance (km) from any stop or live bus on the route to pass the
+  /// CrowdSync GPS proximity check when live device GPS is available.
+  static const double proximityRadiusKm = 2.5;
 }

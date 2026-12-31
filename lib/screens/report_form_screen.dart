@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../config/app_config.dart';
 import '../models/incident_report.dart';
 import '../providers/auth_provider.dart';
 import '../providers/transit_provider.dart';
@@ -188,6 +189,18 @@ class _ReportFormScreenState extends State<ReportFormScreen> {
 
     final routeReports = transit.getReportsForRoute(_selectedRouteId);
     final summary = transit.getCrowdSyncForRoute(_selectedRouteId);
+    final selectedRoute = transit.getRouteById(_selectedRouteId);
+    final distanceKm = selectedRoute != null
+        ? transit.getUserDistanceToRouteKm(selectedRoute)
+        : null;
+    final withinProximity = selectedRoute == null ||
+        transit.isUserWithinRouteProximity(selectedRoute);
+    final cooldownSecs = (_editingReport == null && auth.currentUser != null)
+        ? transit.remainingCooldownSeconds(
+            userId: auth.currentUser!.userId,
+            routeId: _selectedRouteId,
+          )
+        : 0;
 
     return Scaffold(
       appBar: AppBar(
@@ -277,6 +290,94 @@ class _ReportFormScreenState extends State<ReportFormScreen> {
                             }
                           },
                   ),
+                  const SizedBox(height: 12),
+
+                  // Anti-Spoofing GPS Proximity & Cooldown Indicator
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 9,
+                    ),
+                    decoration: BoxDecoration(
+                      color: !withinProximity
+                          ? colorScheme.errorContainer
+                          : colorScheme.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: !withinProximity
+                            ? colorScheme.error.withValues(alpha: 0.45)
+                            : colorScheme.outlineVariant,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          !withinProximity
+                              ? Icons.location_off_rounded
+                              : (transit.isLiveUserGps
+                                  ? Icons.verified_user_outlined
+                                  : Icons.my_location_rounded),
+                          size: 17,
+                          color: !withinProximity
+                              ? colorScheme.onErrorContainer
+                              : (transit.isLiveUserGps
+                                  ? colorScheme.primary
+                                  : colorScheme.onSurfaceVariant),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            !withinProximity
+                                ? 'Out of range (${distanceKm?.toStringAsFixed(1)} km away • max ${AppConfig.proximityRadiusKm.toStringAsFixed(1)} km)'
+                                : (transit.isLiveUserGps
+                                    ? 'GPS proximity verified (${distanceKm?.toStringAsFixed(1)} km from route)'
+                                    : 'GPS fallback active (UMT Campus) • tap Refresh to verify'),
+                            style: Theme.of(context)
+                                .textTheme
+                                .labelSmall
+                                ?.copyWith(
+                                  color: !withinProximity
+                                      ? colorScheme.onErrorContainer
+                                      : colorScheme.onSurfaceVariant,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                          ),
+                        ),
+                        InkWell(
+                          onTap: () => transit.refreshUserLocation(),
+                          borderRadius: BorderRadius.circular(8),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 4,
+                            ),
+                            child: Text(
+                              'Refresh',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .labelSmall
+                                  ?.copyWith(
+                                    color: !withinProximity
+                                        ? colorScheme.onErrorContainer
+                                        : colorScheme.primary,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (cooldownSecs > 0) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      'Cooldown active (~${(cooldownSecs / 60).ceil()} min left) — you can edit your recent report below.',
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                            color: colorScheme.secondary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                    ),
+                  ],
                   const SizedBox(height: 16),
 
                   // Issue Type Selector

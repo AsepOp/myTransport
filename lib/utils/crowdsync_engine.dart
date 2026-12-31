@@ -4,6 +4,7 @@ import '../config/app_config.dart';
 import '../models/bus_route.dart';
 import '../models/crowdsync_summary.dart';
 import '../models/incident_report.dart';
+import '../models/live_bus.dart';
 
 /// Pure logic engine for CrowdSync occupancy consensus, rule-based delay alerts,
 /// and route distance / ETA calculations.
@@ -33,7 +34,18 @@ class CrowdSyncEngine {
     }).toList()
       ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
 
-    if (validReports.isEmpty) {
+    // Anti-spoofing: keep only the latest active report per distinct userId so
+    // a single user cannot spam votes or solo-trigger a delay alert.
+    final seenUsers = <String>{};
+    final uniqueUserReports = <IncidentReport>[];
+    for (final report in validReports) {
+      final key = report.userId.isEmpty ? report.reportId : report.userId;
+      if (seenUsers.add(key)) {
+        uniqueUserReports.add(report);
+      }
+    }
+
+    if (uniqueUserReports.isEmpty) {
       return const CrowdSyncSummary(
         occupancyStatus: OccupancyLevels.unknown,
         winningVotes: 0,
@@ -52,7 +64,7 @@ class CrowdSyncEngine {
     };
 
     var delayReports = 0;
-    for (final report in validReports) {
+    for (final report in uniqueUserReports) {
       if (counts.containsKey(report.occupancyLevel)) {
         counts[report.occupancyLevel] = counts[report.occupancyLevel]! + 1;
       }
@@ -81,8 +93,8 @@ class CrowdSyncEngine {
     return CrowdSyncSummary(
       occupancyStatus: status,
       winningVotes: winningVotes,
-      totalValidReports: validReports.length,
-      latestReportTime: validReports.first.timestamp,
+      totalValidReports: uniqueUserReports.length,
+      latestReportTime: uniqueUserReports.first.timestamp,
       recentDelayReports: delayReports,
       hasDelayAlert: hasDelayAlert,
       estimatedDelayMinutes: delayMins,
@@ -106,6 +118,42 @@ class CrowdSyncEngine {
             math.sin(dLng / 2);
     final c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
     return earthRadiusKm * c;
+  }
+
+  /// Minimum distance (km) from ([lat], [lng]) to any stop on [route] or its [liveBus].
+  static double distanceToRouteKm({
+    required double lat,
+    required double lng,
+    required BusRoute route,
+    LiveBus? liveBus,
+  }) {
+    var minDist = double.infinity;
+    for (final stop in route.stopsList) {
+      final d = distanceKm(lat, lng, stop.latitude, stop.longitude);
+      if (d < minDist) minDist = d;
+    }
+    if (liveBus != null) {
+      final busDist = distanceKm(lat, lng, liveBus.latitude, liveBus.longitude);
+      if (busDist < minDist) minDist = busDist;
+    }
+    return minDist.isFinite ? minDist : 0.0;
+  }
+
+  /// Returns `true` when ([lat], [lng]) is within [maxRadiusKm] of [route] or [liveBus].
+  static bool isWithinRouteProximity({
+    required double lat,
+    required double lng,
+    required BusRoute route,
+    LiveBus? liveBus,
+    double maxRadiusKm = AppConfig.proximityRadiusKm,
+  }) {
+    return distanceToRouteKm(
+          lat: lat,
+          lng: lng,
+          route: route,
+          liveBus: liveBus,
+        ) <=
+        maxRadiusKm;
   }
 
   /// Approximates travel ETA (minutes) assuming average urban bus speed (~26 km/h).

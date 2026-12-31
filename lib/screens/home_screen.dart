@@ -6,6 +6,7 @@ import '../providers/auth_provider.dart';
 import '../providers/transit_provider.dart';
 import '../utils/formatters.dart';
 import '../widgets/delay_alert_banner.dart';
+import '../widgets/glass_card.dart';
 import '../widgets/occupancy_badge.dart';
 import '../widgets/osm_route_map.dart';
 import '../widgets/route_badge.dart';
@@ -129,45 +130,34 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: Material(
-                      color: colorScheme.surfaceContainerLow.withValues(
-                        alpha: 0.94,
-                      ),
-                      elevation: 4,
-                      shadowColor: Colors.black.withValues(alpha: 0.45),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(26),
-                        side: BorderSide(color: colorScheme.outlineVariant),
-                      ),
-                      child: InkWell(
-                        onTap: widget.onOpenSearch,
-                        borderRadius: BorderRadius.circular(26),
-                        child: SizedBox(
-                          height: 48,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  Icons.search_rounded,
-                                  size: 20,
-                                  color: colorScheme.onSurfaceVariant,
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    'Search route or stop...',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w500,
-                                      color: colorScheme.onSurfaceVariant,
-                                    ),
+                    child: GlassCard(
+                      borderRadius: 26,
+                      onTap: widget.onOpenSearch,
+                      child: SizedBox(
+                        height: 48,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.search_rounded,
+                                size: 20,
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  'Search route or stop...',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w500,
+                                    color: colorScheme.onSurfaceVariant,
                                   ),
                                 ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
@@ -205,29 +195,15 @@ class _HomeScreenState extends State<HomeScreen> {
           snap: true,
           snapSizes: const [0.25, 0.48, 0.88],
           builder: (context, scrollController) {
-            return DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(24),
-                ),
-                border: Border(
-                  top: BorderSide(color: colorScheme.outlineVariant),
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.45),
-                    blurRadius: 20,
-                    offset: const Offset(0, -4),
-                  ),
-                ],
+            final isDark = Theme.of(context).brightness == Brightness.dark;
+            return GlassCard(
+              borderRadiusGeometry: const BorderRadius.vertical(
+                top: Radius.circular(26),
               ),
-              child: Material(
-                color: colorScheme.surfaceContainerLow,
-                borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(24),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: ListView(
+              baseTint: isDark
+                  ? colorScheme.surfaceContainerLow.withValues(alpha: 0.78)
+                  : Colors.white.withValues(alpha: 0.80),
+              child: ListView(
                 controller: scrollController,
                 padding: const EdgeInsets.fromLTRB(18, 10, 18, 28),
                 children: [
@@ -425,7 +401,6 @@ class _HomeScreenState extends State<HomeScreen> {
                     ],
                 ],
               ),
-              ),
             );
           },
         ),
@@ -448,23 +423,15 @@ class _FloatingIconPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    return Material(
-      color: colorScheme.surfaceContainerLow.withValues(alpha: 0.94),
-      elevation: 4,
-      shadowColor: Colors.black.withValues(alpha: 0.45),
-      shape: CircleBorder(
-        side: BorderSide(color: colorScheme.outlineVariant),
-      ),
-      child: InkWell(
+    return Tooltip(
+      message: tooltip,
+      child: GlassCard(
+        borderRadius: 24,
         onTap: onTap,
-        customBorder: const CircleBorder(),
-        child: Tooltip(
-          message: tooltip,
-          child: SizedBox(
-            width: 48,
-            height: 48,
-            child: Icon(icon, size: 22, color: colorScheme.onSurface),
-          ),
+        child: SizedBox(
+          width: 48,
+          height: 48,
+          child: Icon(icon, size: 22, color: colorScheme.onSurface),
         ),
       ),
     );

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/bus_route.dart';
 import '../models/live_bus.dart';
 import '../theme/app_theme.dart';
+import 'glass_card.dart';
 
 /// Sleek dark/light OpenStreetMap view (free OSM tiles with OLED Dark color
 /// filter in Dark Mode and native OSM tiles in Light Mode) supporting both
@@ -464,30 +465,42 @@ class _OsmRouteMapState extends State<OsmRouteMap> {
             ),
           ),
 
-        // Right-side 48x48 dp map controls
+        // Right-side Apple Maps style frosted glass control capsule (1 GPU blur pass)
         Positioned(
           right: 12,
           bottom: widget.controlsBottomPadding,
-          child: Column(
-            children: [
-              _MapControlButton(
-                icon: Icons.my_location_rounded,
-                tooltip: 'Recenter map',
-                onTap: _centerMap,
-              ),
-              const SizedBox(height: 8),
-              _MapControlButton(
-                icon: Icons.add_rounded,
-                tooltip: 'Zoom in',
-                onTap: () => _zoomBy(1.0),
-              ),
-              const SizedBox(height: 8),
-              _MapControlButton(
-                icon: Icons.remove_rounded,
-                tooltip: 'Zoom out',
-                onTap: () => _zoomBy(-1.0),
-              ),
-            ],
+          child: GlassCard(
+            borderRadius: 24,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _MapControlButton(
+                  icon: Icons.my_location_rounded,
+                  tooltip: 'Locate me',
+                  onTap: _centerMap,
+                ),
+                Container(
+                  width: 28,
+                  height: 1,
+                  color: colorScheme.outlineVariant.withValues(alpha: 0.7),
+                ),
+                _MapControlButton(
+                  icon: Icons.add_rounded,
+                  tooltip: 'Zoom in',
+                  onTap: () => _zoomBy(1.0),
+                ),
+                Container(
+                  width: 28,
+                  height: 1,
+                  color: colorScheme.outlineVariant.withValues(alpha: 0.7),
+                ),
+                _MapControlButton(
+                  icon: Icons.remove_rounded,
+                  tooltip: 'Zoom out',
+                  onTap: () => _zoomBy(-1.0),
+                ),
+              ],
+            ),
           ),
         ),
       ],
@@ -518,24 +531,16 @@ class _MapControlButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    return Material(
-      color: colorScheme.surfaceContainerLow.withValues(alpha: 0.94),
-      elevation: 3,
-      shadowColor: Colors.black.withValues(alpha: 0.4),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: colorScheme.outlineVariant),
-      ),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Tooltip(
-          message: tooltip,
-          child: SizedBox(
-            width: 48,
-            height: 48,
-            child: Icon(icon, size: 22, color: colorScheme.onSurface),
-          ),
+    return InkWell(
+      onTap: onTap,
+      splashColor: Colors.white.withValues(alpha: 0.16),
+      highlightColor: Colors.white.withValues(alpha: 0.08),
+      child: Tooltip(
+        message: tooltip,
+        child: SizedBox(
+          width: 48,
+          height: 48,
+          child: Icon(icon, size: 22, color: colorScheme.onSurface),
         ),
       ),
     );

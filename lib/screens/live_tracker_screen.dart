@@ -11,6 +11,7 @@ import '../providers/transit_provider.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 import '../widgets/delay_alert_banner.dart';
+import '../widgets/glass_card.dart';
 import '../widgets/occupancy_badge.dart';
 import '../widgets/osm_route_map.dart';
 import '../widgets/route_badge.dart';
@@ -119,39 +120,30 @@ class _LiveTrackerScreenState extends State<LiveTrackerScreen> {
                     ),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: Container(
-                        height: 48,
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        decoration: BoxDecoration(
-                          color: colorScheme.surfaceContainerLow.withValues(
-                            alpha: 0.94,
-                          ),
-                          borderRadius: BorderRadius.circular(24),
-                          border: Border.all(color: colorScheme.outlineVariant),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.35),
-                              blurRadius: 10,
-                              offset: const Offset(0, 3),
-                            ),
-                          ],
-                        ),
-                        child: Row(
-                          children: [
-                            RouteBadge(routeNumber: route.routeNumber),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                '${route.originName} → ${route.destinationName}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 13.5,
+                      child: GlassCard(
+                        borderRadius: 24,
+                        child: SizedBox(
+                          height: 48,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            child: Row(
+                              children: [
+                                RouteBadge(routeNumber: route.routeNumber),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    '${route.originName} → ${route.destinationName}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 13.5,
+                                    ),
+                                  ),
                                 ),
-                              ),
+                              ],
                             ),
-                          ],
+                          ),
                         ),
                       ),
                     ),
@@ -199,23 +191,13 @@ class _LiveTrackerScreenState extends State<LiveTrackerScreen> {
             snap: true,
             snapSizes: const [0.22, 0.42, 0.78],
             builder: (context, scrollController) {
-              return Container(
-                decoration: BoxDecoration(
-                  color: colorScheme.surfaceContainerLow,
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(24),
-                  ),
-                  border: Border(
-                    top: BorderSide(color: colorScheme.outlineVariant),
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.5),
-                      blurRadius: 22,
-                      offset: const Offset(0, -4),
-                    ),
-                  ],
+              return GlassCard(
+                borderRadiusGeometry: const BorderRadius.vertical(
+                  top: Radius.circular(26),
                 ),
+                baseTint: isDark
+                    ? colorScheme.surfaceContainerLow.withValues(alpha: 0.78)
+                    : Colors.white.withValues(alpha: 0.80),
                 child: ListView(
                   controller: scrollController,
                   padding: const EdgeInsets.fromLTRB(18, 10, 18, 24),
@@ -590,26 +572,18 @@ class _MapPillButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    return Material(
-      color: colorScheme.surfaceContainerLow.withValues(alpha: 0.94),
-      elevation: 4,
-      shadowColor: Colors.black.withValues(alpha: 0.45),
-      shape: CircleBorder(
-        side: BorderSide(color: colorScheme.outlineVariant),
-      ),
-      child: InkWell(
+    return Tooltip(
+      message: tooltip,
+      child: GlassCard(
+        borderRadius: 24,
         onTap: onTap,
-        customBorder: const CircleBorder(),
-        child: Tooltip(
-          message: tooltip,
-          child: SizedBox(
-            width: 48,
-            height: 48,
-            child: Icon(
-              icon,
-              size: 21,
-              color: iconColor ?? colorScheme.onSurface,
-            ),
+        child: SizedBox(
+          width: 48,
+          height: 48,
+          child: Icon(
+            icon,
+            size: 21,
+            color: iconColor ?? colorScheme.onSurface,
           ),
         ),
       ),

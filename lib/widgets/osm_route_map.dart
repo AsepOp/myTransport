@@ -26,7 +26,7 @@ class OsmRouteMap extends StatefulWidget {
   /// Optional live user GPS location shown as a blue "You are here" dot.
   final (double lat, double lng)? userLocation;
   final bool isLiveUserGps;
-  final VoidCallback? onLocateUser;
+  final Future<void> Function()? onLocateUser;
 
   /// Removes outer border radius and chrome padding for edge-to-edge layouts.
   final bool fullBleed;
@@ -77,12 +77,26 @@ class _OsmRouteMapState extends State<OsmRouteMap> {
     return const osm.LatLng(5.3770, 103.1120);
   }
 
-  void _centerMap() {
-    widget.onLocateUser?.call();
-    if (widget.userLocation != null && widget.isLiveUserGps) {
+  Future<void> _centerMap() async {
+    if (widget.onLocateUser != null) {
+      await widget.onLocateUser!();
+    }
+    if (!mounted) return;
+
+    if (widget.userLocation != null) {
       _mapController.move(
         osm.LatLng(widget.userLocation!.$1, widget.userLocation!.$2),
-        14.2,
+        widget.isLiveUserGps ? 14.5 : 13.6,
+      );
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 2),
+          content: Text(
+            widget.isLiveUserGps
+                ? 'Centered on your live GPS location.'
+                : 'GPS unavailable — centered on UMT Campus.',
+          ),
+        ),
       );
       return;
     }
@@ -91,7 +105,7 @@ class _OsmRouteMapState extends State<OsmRouteMap> {
 
   void _zoomBy(double delta) {
     final camera = _mapController.camera;
-    final nextZoom = (camera.zoom + delta).clamp(10.0, 18.0);
+    final nextZoom = (camera.zoom + delta).clamp(5.0, 18.0);
     _mapController.move(camera.center, nextZoom);
   }
 
@@ -391,7 +405,7 @@ class _OsmRouteMapState extends State<OsmRouteMap> {
           options: MapOptions(
             initialCenter: _initialCenter,
             initialZoom: _isOverview ? 12.1 : 12.8,
-            minZoom: 10,
+            minZoom: 5,
             maxZoom: 18,
           ),
           children: [

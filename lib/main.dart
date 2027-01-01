@@ -1,4 +1,5 @@
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -58,6 +59,38 @@ class MyTransportApp extends StatelessWidget {
             theme: AppTheme.light(),
             darkTheme: AppTheme.dark(),
             themeMode: themeProvider.themeMode,
+            builder: (context, child) {
+              if (!kIsWeb || child == null) return child ?? const SizedBox();
+              final size = MediaQuery.sizeOf(context);
+              if (size.width <= 520) return child;
+              return ColoredBox(
+                color: const Color(0xFF05070A),
+                child: Center(
+                  child: Container(
+                    width: 420,
+                    height: (size.height - 32).clamp(640.0, 880.0),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(32),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.14),
+                        width: 1.5,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.65),
+                          blurRadius: 48,
+                          spreadRadius: 4,
+                        ),
+                      ],
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(30.5),
+                      child: child,
+                    ),
+                  ),
+                ),
+              );
+            },
             home: const SplashScreen(),
           );
         },

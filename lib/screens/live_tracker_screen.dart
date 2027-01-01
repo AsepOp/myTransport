@@ -288,7 +288,7 @@ class _LiveTrackerScreenState extends State<LiveTrackerScreen> {
                           ),
                         ),
                         const SizedBox(width: 10),
-                        FilledButton.tonalIcon(
+                        FilledButton.tonal(
                           style: FilledButton.styleFrom(
                             minimumSize: const Size(0, 44),
                             padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -300,14 +300,52 @@ class _LiveTrackerScreenState extends State<LiveTrackerScreen> {
                               transit.startSimulator();
                             }
                           },
-                          icon: Icon(
-                            transit.isSimulatorRunning
-                                ? Icons.pause_rounded
-                                : Icons.play_arrow_rounded,
-                            size: 18,
-                          ),
-                          label: Text(
-                            transit.isSimulatorRunning ? 'Live' : 'Demo',
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              AnimatedSwitcher(
+                                duration: const Duration(milliseconds: 240),
+                                switchInCurve: Curves.easeOutBack,
+                                switchOutCurve: Curves.easeIn,
+                                transitionBuilder: (child, animation) {
+                                  return FadeTransition(
+                                    opacity: animation,
+                                    child: ScaleTransition(
+                                      scale: Tween<double>(
+                                        begin: 0.65,
+                                        end: 1.0,
+                                      ).animate(animation),
+                                      child: RotationTransition(
+                                        turns: Tween<double>(
+                                          begin: -0.15,
+                                          end: 0.0,
+                                        ).animate(animation),
+                                        child: child,
+                                      ),
+                                    ),
+                                  );
+                                },
+                                child: Icon(
+                                  transit.isSimulatorRunning
+                                      ? Icons.pause_rounded
+                                      : Icons.play_arrow_rounded,
+                                  key: ValueKey(transit.isSimulatorRunning),
+                                  size: 19,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              AnimatedSwitcher(
+                                duration: const Duration(milliseconds: 200),
+                                child: Text(
+                                  transit.isSimulatorRunning ? 'Live' : 'Demo',
+                                  key: ValueKey(
+                                    transit.isSimulatorRunning
+                                        ? 'live_lbl'
+                                        : 'demo_lbl',
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
@@ -444,14 +482,14 @@ class _LiveTrackerScreenState extends State<LiveTrackerScreen> {
                           child: OutlinedButton.icon(
                             style: OutlinedButton.styleFrom(
                               backgroundColor: isDark
-                                  ? Colors.white.withValues(alpha: 0.14)
-                                  : Colors.black.withValues(alpha: 0.06),
+                                  ? const Color(0xFF141921)
+                                  : const Color(0xFFE9EEF5),
                               foregroundColor: colorScheme.onSurface,
                               side: BorderSide(
                                 color: isDark
-                                    ? Colors.white.withValues(alpha: 0.36)
-                                    : Colors.black.withValues(alpha: 0.20),
-                                width: 1.3,
+                                    ? Colors.white.withValues(alpha: 0.28)
+                                    : Colors.black.withValues(alpha: 0.16),
+                                width: 1.4,
                               ),
                             ),
                             onPressed: () {

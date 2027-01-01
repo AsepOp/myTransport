@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -152,59 +154,131 @@ class _RouteListScreenState extends State<RouteListScreen> {
                         .map((s) => s.name)
                         .join(' • ');
 
-                    return ActivityCard(
-                      timestamp:
-                          '~$eta min • ${route.stopsList.length} stops',
-                      idTag: '#${route.routeNumber}',
-                      authorName:
-                          '${route.originName} → ${route.destinationName}',
-                      description:
-                          'Capacity: ${summary.voteBadgeText} — $stopNames',
-                      leading: RouteBadge(
-                        routeNumber: route.routeNumber,
-                        large: true,
-                      ),
-                      trailing: IconButton(
-                        tooltip: isFav
-                            ? 'Remove from favorites'
-                            : 'Add to favorites',
-                        visualDensity: VisualDensity.compact,
-                        icon: Icon(
-                          isFav
-                              ? Icons.star_rounded
-                              : Icons.star_outline_rounded,
-                          color: isFav
-                              ? AppTheme.warnAmber
-                              : colorScheme.onSurfaceVariant,
+                    return _StaggeredRouteItem(
+                      key: ValueKey('stagger_${route.routeId}_$index'),
+                      index: index,
+                      child: ActivityCard(
+                        timestamp:
+                            '~$eta min • ${route.stopsList.length} stops',
+                        idTag: '#${route.routeNumber}',
+                        authorName:
+                            '${route.originName} → ${route.destinationName}',
+                        description:
+                            'Capacity: ${summary.voteBadgeText} — $stopNames',
+                        leading: RouteBadge(
+                          routeNumber: route.routeNumber,
+                          large: true,
                         ),
-                        onPressed: () async {
-                          await auth.toggleFavoriteRoute(route.routeId);
-                          if (!context.mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              duration: const Duration(seconds: 2),
-                              content: Text(
-                                isFav
-                                    ? 'Removed ${route.routeNumber} from Favorites.'
-                                    : 'Saved ${route.routeNumber} to Favorites.',
+                        trailing: IconButton(
+                          tooltip: isFav
+                              ? 'Remove from favorites'
+                              : 'Add to favorites',
+                          visualDensity: VisualDensity.compact,
+                          icon: Icon(
+                            isFav
+                                ? Icons.star_rounded
+                                : Icons.star_outline_rounded,
+                            color: isFav
+                                ? AppTheme.warnAmber
+                                : colorScheme.onSurfaceVariant,
+                          ),
+                          onPressed: () async {
+                            await auth.toggleFavoriteRoute(route.routeId);
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                duration: const Duration(seconds: 2),
+                                content: Text(
+                                  isFav
+                                      ? 'Removed ${route.routeNumber} from Favorites.'
+                                      : 'Saved ${route.routeNumber} to Favorites.',
+                                ),
                               ),
+                            );
+                          },
+                        ),
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) =>
+                                  LiveTrackerScreen(routeId: route.routeId),
                             ),
                           );
                         },
                       ),
-                      onTap: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) =>
-                                LiveTrackerScreen(routeId: route.routeId),
-                          ),
-                        );
-                      },
                     );
                   },
                 ),
         ),
       ],
+    );
+  }
+}
+
+/// Smooth 50ms-per-item staggered fade + upward slide entrance for route cards.
+class _StaggeredRouteItem extends StatefulWidget {
+  final int index;
+  final Widget child;
+
+  const _StaggeredRouteItem({
+    super.key,
+    required this.index,
+    required this.child,
+  });
+
+  @override
+  State<_StaggeredRouteItem> createState() => _StaggeredRouteItemState();
+}
+
+class _StaggeredRouteItemState extends State<_StaggeredRouteItem>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _opacity;
+  late final Animation<Offset> _slide;
+  Timer? _delayTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 320),
+    );
+    final curved = CurvedAnimation(
+      parent: _controller,
+      curve: Curves.easeOutCubic,
+    );
+    _opacity = Tween<double>(begin: 0.0, end: 1.0).animate(curved);
+    _slide = Tween<Offset>(
+      begin: const Offset(0.0, 0.12),
+      end: Offset.zero,
+    ).animate(curved);
+
+    final delayMs = (widget.index * 50).clamp(0, 400);
+    if (delayMs == 0) {
+      _controller.forward();
+    } else {
+      _delayTimer = Timer(Duration(milliseconds: delayMs), () {
+        if (mounted) _controller.forward();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _delayTimer?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FadeTransition(
+      opacity: _opacity,
+      child: SlideTransition(
+        position: _slide,
+        child: widget.child,
+      ),
     );
   }
 }

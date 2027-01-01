@@ -1,4 +1,5 @@
-﻿/// Pre-computed real road-snapped Kuala Terengganu & UMT polylines (OSRM).
+﻿// AI-assisted: Google Antigravity (Gemini), see AI Log #3
+/// Pre-computed real road-snapped Kuala Terengganu & UMT polylines (OSRM).
 /// Ensures both OpenStreetMap and Google Maps follow actual roads & bridges.
 class RoutePolylines {
   RoutePolylines._();

@@ -1,3 +1,4 @@
+// AI-assisted: Google Antigravity (Gemini), see AI Log #2
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';

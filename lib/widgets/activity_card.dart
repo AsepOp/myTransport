@@ -1,3 +1,4 @@
+// AI-assisted: Google Antigravity (Gemini), see AI Log #4
 import 'package:material_ui/material_ui.dart';
 
 /// Dark editorial activity feed card using the app's unified typography.
@@ -142,6 +143,12 @@ class _ActivityCardState extends State<ActivityCard> {
             decoration: BoxDecoration(
               color: cardColor,
               borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.08)
+                    : colorScheme.outlineVariant.withValues(alpha: 0.6),
+                width: 1.0,
+              ),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

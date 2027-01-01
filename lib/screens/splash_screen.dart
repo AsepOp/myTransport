@@ -4,7 +4,7 @@ import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/transit_provider.dart';
 import '../theme/app_theme.dart';
-import 'login_screen.dart';
+import 'card_onboarding_screen.dart';
 import 'main_shell.dart';
 
 /// Screen 1: Sleek OLED obsidian startup branding and auth session check.
@@ -28,7 +28,7 @@ class _SplashScreenState extends State<SplashScreen> {
 
     final results = await Future.wait([
       auth.checkAuthSession(),
-      Future<void>.delayed(const Duration(milliseconds: 350)),
+      Future<void>.delayed(const Duration(milliseconds: 1800)),
     ]);
 
     if (!mounted) return;
@@ -42,7 +42,7 @@ class _SplashScreenState extends State<SplashScreen> {
       );
     } else {
       Navigator.of(context).pushReplacement(
-        MaterialPageRoute<void>(builder: (_) => const LoginScreen()),
+        MaterialPageRoute<void>(builder: (_) => const CardOnboardingScreen()),
       );
     }
   }

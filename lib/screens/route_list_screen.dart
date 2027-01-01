@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -68,147 +69,153 @@ class _RouteListScreenState extends State<RouteListScreen> {
     }
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final searchFill =
-        isDark ? const Color(0xFF242424) : colorScheme.surfaceContainerLow;
+    final glassFill = isDark
+        ? const Color(0xFF1A1E24).withValues(alpha: 0.72)
+        : Colors.white.withValues(alpha: 0.78);
+    final glassBorder = isDark
+        ? Colors.white.withValues(alpha: 0.14)
+        : Colors.black.withValues(alpha: 0.08);
 
-    return Column(
+    return Stack(
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: TextField(
-            controller: _searchController,
-            focusNode: _searchFocusNode,
-            onChanged: transit.setSearchQuery,
-            decoration: InputDecoration(
-              hintText: 'Search bus number, destination, or stop...',
-              prefixIcon: const Icon(Icons.search_rounded),
-              filled: true,
-              fillColor: searchFill,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(16),
-                borderSide: BorderSide.none,
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(16),
-                borderSide: BorderSide.none,
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(16),
-                borderSide: BorderSide(
-                  color: colorScheme.onSurface.withValues(alpha: 0.35),
-                  width: 1.2,
-                ),
-              ),
-              suffixIcon: transit.searchQuery.isNotEmpty
-                  ? IconButton(
-                      icon: const Icon(Icons.clear_rounded),
-                      onPressed: () {
-                        _searchController.clear();
-                        transit.setSearchQuery('');
-                      },
-                    )
-                  : null,
-            ),
-          ),
-        ),
-        Expanded(
-          child: routes.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.search_off_rounded,
-                          size: 48,
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                        const SizedBox(height: 10),
-                        Text(
-                          'No matching routes',
-                          style: Theme.of(context)
-                              .textTheme
-                              .titleMedium
-                              ?.copyWith(fontWeight: FontWeight.bold),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Try T01, UMT, Pasar Payang, or Terminal.',
-                          style: TextStyle(color: colorScheme.onSurfaceVariant),
-                        ),
-                      ],
-                    ),
+        if (routes.isEmpty)
+          Center(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 88, 24, 24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.search_off_rounded,
+                    size: 48,
+                    color: colorScheme.onSurfaceVariant,
                   ),
-                )
-              : ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 112),
-                  itemCount: routes.length,
-                  itemBuilder: (context, index) {
-                    final route = routes[index];
-                    final isFav = auth.isFavoriteRoute(route.routeId);
-                    final summary =
-                        transit.getCrowdSyncForRoute(route.routeId);
-                    final eta = transit.getEstimatedEtaMinutes(route: route);
-                    final stopNames = route.stopsList
-                        .map((s) => s.name)
-                        .join(' • ');
+                  const SizedBox(height: 10),
+                  Text(
+                    'No matching routes',
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleMedium
+                        ?.copyWith(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Try T01, UMT, Pasar Payang, or Terminal.',
+                    style: TextStyle(color: colorScheme.onSurfaceVariant),
+                  ),
+                ],
+              ),
+            ),
+          )
+        else
+          ListView.builder(
+            padding: const EdgeInsets.fromLTRB(16, 80, 16, 112),
+            itemCount: routes.length,
+            itemBuilder: (context, index) {
+              final route = routes[index];
+              final isFav = auth.isFavoriteRoute(route.routeId);
+              final summary = transit.getCrowdSyncForRoute(route.routeId);
+              final eta = transit.getEstimatedEtaMinutes(route: route);
+              final stopNames = route.stopsList.map((s) => s.name).join(' • ');
 
-                    return _StaggeredRouteItem(
-                      key: ValueKey('stagger_${route.routeId}_$index'),
-                      index: index,
-                      child: ActivityCard(
-                        timestamp:
-                            '~$eta min • ${route.stopsList.length} stops',
-                        idTag: '#${route.routeNumber}',
-                        authorName:
-                            '${route.originName} → ${route.destinationName}',
-                        description:
-                            'Capacity: ${summary.voteBadgeText} — $stopNames',
-                        leading: RouteBadge(
-                          routeNumber: route.routeNumber,
-                          large: true,
-                        ),
-                        trailing: IconButton(
-                          tooltip: isFav
-                              ? 'Remove from favorites'
-                              : 'Add to favorites',
-                          visualDensity: VisualDensity.compact,
-                          icon: Icon(
+              return _StaggeredRouteItem(
+                key: ValueKey('stagger_${route.routeId}_$index'),
+                index: index,
+                child: ActivityCard(
+                  timestamp: '~$eta min • ${route.stopsList.length} stops',
+                  idTag: '#${route.routeNumber}',
+                  authorName: '${route.originName} → ${route.destinationName}',
+                  description:
+                      'Capacity: ${summary.voteBadgeText} — $stopNames',
+                  leading: RouteBadge(
+                    routeNumber: route.routeNumber,
+                    large: true,
+                  ),
+                  trailing: IconButton(
+                    tooltip: isFav
+                        ? 'Remove from favorites'
+                        : 'Add to favorites',
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(
+                      isFav ? Icons.star_rounded : Icons.star_outline_rounded,
+                      color: isFav
+                          ? AppTheme.warnAmber
+                          : colorScheme.onSurfaceVariant,
+                    ),
+                    onPressed: () async {
+                      await auth.toggleFavoriteRoute(route.routeId);
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          duration: const Duration(seconds: 2),
+                          content: Text(
                             isFav
-                                ? Icons.star_rounded
-                                : Icons.star_outline_rounded,
-                            color: isFav
-                                ? AppTheme.warnAmber
-                                : colorScheme.onSurfaceVariant,
+                                ? 'Removed ${route.routeNumber} from Favorites.'
+                                : 'Saved ${route.routeNumber} to Favorites.',
                           ),
-                          onPressed: () async {
-                            await auth.toggleFavoriteRoute(route.routeId);
-                            if (!context.mounted) return;
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                duration: const Duration(seconds: 2),
-                                content: Text(
-                                  isFav
-                                      ? 'Removed ${route.routeNumber} from Favorites.'
-                                      : 'Saved ${route.routeNumber} to Favorites.',
-                                ),
-                              ),
-                            );
-                          },
                         ),
-                        onTap: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) =>
-                                  LiveTrackerScreen(routeId: route.routeId),
-                            ),
-                          );
-                        },
+                      );
+                    },
+                  ),
+                  onTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) =>
+                            LiveTrackerScreen(routeId: route.routeId),
                       ),
                     );
                   },
                 ),
+              );
+            },
+          ),
+
+        // Single frosted glass sticky search bar — cards blur softly behind it
+        Positioned(
+          top: 8,
+          left: 16,
+          right: 16,
+          child: RepaintBoundary(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(18),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: glassFill,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: glassBorder, width: 1.0),
+                  ),
+                  child: TextField(
+                    controller: _searchController,
+                    focusNode: _searchFocusNode,
+                    onChanged: transit.setSearchQuery,
+                    decoration: InputDecoration(
+                      hintText: 'Search bus number, destination, or stop...',
+                      prefixIcon: const Icon(Icons.search_rounded),
+                      filled: false,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 14,
+                      ),
+                      suffixIcon: transit.searchQuery.isNotEmpty
+                          ? IconButton(
+                              icon: const Icon(Icons.clear_rounded),
+                              onPressed: () {
+                                _searchController.clear();
+                                transit.setSearchQuery('');
+                              },
+                            )
+                          : null,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
       ],
     );

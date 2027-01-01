@@ -13,9 +13,13 @@ void main() {
 
     await tester.pumpWidget(MyTransportApp(backend: demoBackend));
 
-    // SplashScreen appears first, then transitions to LoginScreen.
+    // SplashScreen appears first, then transitions to CardOnboardingScreen.
     expect(find.text('myTransport'), findsOneWidget);
-    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+
+    // Proceed from onboarding to LoginScreen.
+    await tester.tap(find.text('Get Started'));
     await tester.pumpAndSettle();
 
     // T02: Invalid login form triggers validation feedback.

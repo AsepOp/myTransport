@@ -1,3 +1,4 @@
+// AI-assisted: Google Antigravity (Gemini), see AI Log #2
 import 'package:material_ui/material_ui.dart';
 
 /// Manages OLED Dark (default) and Clean Light theme preference.
